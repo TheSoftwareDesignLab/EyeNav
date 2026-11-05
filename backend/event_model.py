@@ -49,7 +49,7 @@ def build_event(source, event_type, data):
     Validates and builds a common Event from a source, type and payload.
     @param source: where the event came from, must be in ALLOWED_SOURCES
     @param event_type: the kind of event, must be allowed for that source
-    @param data: source-specific payload (e.g. href/id/xpath for a click)
+    @param data: source-specific payload (e.g. the xpath of a click)
     @return: a validated Event
     """
     validate(source, event_type, data)

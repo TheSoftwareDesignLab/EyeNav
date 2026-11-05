@@ -439,8 +439,8 @@ test('the select step waits for the dropdown, then picks the option by its visib
     await steps['I select {string} in the dropdown with xpath {string}'].call(
         { driver: makeDriver(log, { renderAfterCalls: 3 }) }, 'Colombia', '//*[@id="country"]');
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'selectByVisibleText']);
-    assert.equal(log[2][1], 'Colombia');
+    assert.deepEqual(names(log), ['waitUntil', 'selectByVisibleText']);
+    assert.equal(log[1][1], 'Colombia');
 });
 
 test('the page scroll step scrolls the window to the recorded position', async () => {
@@ -457,8 +457,8 @@ test('the element scroll step waits for the element, then scrolls that element',
     await steps['I scroll the element with xpath {string} to {int},{int}'].call(
         { driver: makeDriver(log, { renderAfterCalls: 2 }) }, '//*[@id="list"]', 0, 320);
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'execute', 'element.scrollTo']);
-    assert.deepEqual(plain(log[3].slice(1)), [0, 320]);
+    assert.deepEqual(names(log), ['waitUntil', 'execute', 'element.scrollTo']);
+    assert.deepEqual(plain(log[2].slice(1)), [0, 320]);
 });
 
 test('the drag step waits for both elements, then drags the first onto the second', async () => {
@@ -467,7 +467,7 @@ test('the drag step waits for both elements, then drags the first onto the secon
     await steps['I drag the element with xpath {string} onto the element with xpath {string}'].call(
         { driver: makeDriver(log) }, '//li[1]', '//li[2]');
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'waitForExist', 'waitUntil', 'dragAndDrop']);
+    assert.deepEqual(names(log), ['waitUntil', 'waitUntil', 'dragAndDrop']);
 });
 
 test('the new element steps fail with a clear message when the element never appears', async () => {

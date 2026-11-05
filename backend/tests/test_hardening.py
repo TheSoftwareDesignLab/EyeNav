@@ -79,7 +79,7 @@ class UntrustedCallerTests(RecordingTestCase):
 
     def test_a_web_page_cannot_inject_steps_or_read_status(self):
         self.client.post("/start", json=self.START)
-        self.assertEqual(self.client.post("/tag-info", json={"id": "x"}, headers={"Origin": EVIL}).status_code, 403)
+        self.assertEqual(self.client.post("/tag-info", json={"xpath": "//a"}, headers={"Origin": EVIL}).status_code, 403)
         self.assertEqual(self.client.get("/status", headers={"Origin": EVIL}).status_code, 403)
 
     def test_stop_is_not_reachable_with_a_plain_get(self):

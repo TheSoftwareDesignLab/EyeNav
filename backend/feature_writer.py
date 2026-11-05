@@ -54,24 +54,15 @@ def to_gherkin_step(event):
             return (f'\tAnd I scroll until I can see the element with shadow selector "{selector}"\n'
                     f'\tAnd I click on tag with shadow selector "{selector}"')
 
+        # Scrolled into view (centered, clear of sticky headers) and then
+        # clicked by the same xpath: one locator per click, so the step can
+        # only break if that one does. getXPath (extension/locator.js) already
+        # uses a link's href or an element's id when those identify it best.
         xpath = data.get("xpath")
-        # Scrolls the target into view and waits for it to render before the
-        # click step below runs, regardless of which of the 3 forms that
-        # click step ends up taking - describeClickTarget (extension/
-        # locator.js) always computes an xpath for an element of the page,
-        # even one that also has an href/id, so this doesn't depend on which
-        # branch below is chosen. Skipped only when getXPath() itself
-        # couldn't resolve one (returns null) - nothing to scroll to then.
-        scroll_step = (
-            f'\tAnd I scroll until I can see the element with xpath "{escape_gherkin_string(xpath)}"\n'
-            if xpath else ""
-        )
-        if data.get("href"):
-            return f'{scroll_step}\tAnd I click on tag with href "{escape_gherkin_string(data["href"])}"'
-        elif data.get("id"):
-            return f'{scroll_step}\tAnd I click on tag with id "{escape_gherkin_string(data["id"])}"'
-        elif xpath:
-            return f'{scroll_step}\tAnd I click on tag with xpath "{escape_gherkin_string(xpath)}"'
+        if xpath:
+            target = escape_gherkin_string(xpath)
+            return (f'\tAnd I scroll until I can see the element with xpath "{target}"\n'
+                    f'\tAnd I click on tag with xpath "{target}"')
         # No usable target at all (a malformed event, or getXPath() couldn't
         # resolve one) - nothing to replay, so skip the step instead of
         # crashing on escape_gherkin_string(None) the way this used to.

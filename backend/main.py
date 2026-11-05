@@ -35,7 +35,7 @@ CORS(app, origins=[security.EXTENSION_ORIGIN], allow_private_network=True)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 # Longest value kept for any single captured field (typed text, id, xpath,
-# href). Comfortably above anything typed by hand into a form field; longer
+# shadow selector). Comfortably above anything typed by hand into a form field; longer
 # values are cut rather than rejected, so the step is still recorded.
 MAX_FIELD_LENGTH = 4096
 
@@ -241,15 +241,11 @@ def tag_info():
         return error
 
     tag_name = _as_str(data.get('tagName'))
-    href = _as_str(data.get('href'))
-    element_id = _as_str(data.get('id'))
     xpath = _as_str(data.get('xpath'))
     shadow_selector = _as_str(data.get('shadowSelector'))
 
     error = _publish_browser_event("click", {
         "selector": tag_name,
-        "href": href,
-        "id": element_id,
         "xpath": xpath,
         "shadow_selector": shadow_selector})
     if error:

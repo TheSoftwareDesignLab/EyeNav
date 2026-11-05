@@ -6,33 +6,6 @@ const { Given, When, Then } = require('@cucumber/cucumber');
 const ELEMENT_WAIT_TIMEOUT_MS = 15000;
 
 /**
- * Picks the element an xpath refers to from a $$ result. $$ can occasionally
- * match a decoy before the real one (e.g. a hidden duplicate some frameworks
- * render), so this falls back to elements[1] instead of assuming elements[0]
- * is always correct.
- */
-function pickXpathElement(elements) {
-    return elements[0] == null ? elements[1] : elements[0];
-}
-
-/**
- * Resolves the element an xpath from getXPath() (extension/locator.js) refers to,
- * waiting for it to appear first. $$ never waits - on an element that has
- * not rendered yet it returns [] - so without this wait, an element filled
- * in asynchronously made every xpath-based step fail at once with an opaque
- * "Cannot read properties of undefined" instead of waiting for it.
- * @param {WebdriverIO.Browser} driver
- * @param {string} xpath
- */
-async function resolveXpathElement(driver, xpath) {
-    await driver.waitUntil(
-        async () => pickXpathElement(await driver.$$(xpath)) != null,
-        { timeout: ELEMENT_WAIT_TIMEOUT_MS, timeoutMsg: `No element found for xpath ${xpath}` }
-    );
-    return pickXpathElement(await driver.$$(xpath));
-}
-
-/**
  * Whether an element is visible the way Playwright defines it: it takes up
  * space on the page and isn't visibility: hidden (display: none leaves it no
  * size). Unlike WebdriverIO's isDisplayed(), a transparent element
@@ -40,13 +13,54 @@ async function resolveXpathElement(driver, xpath) {
  * landed on it: a carousel's arrows before the mouse is over the carousel,
  * an accordion's "+" once its item is open, the real input under a styled
  * checkbox. Element commands, so WebdriverIO re-finds an element the page
- * re-rendered in the meantime.
+ * re-rendered in the meantime; one the page removed in the meantime is not
+ * visible. extension/locator.js has the same check for the recording side.
  * @param {WebdriverIO.Element} element
  */
 async function isRendered(element) {
-    const { width, height } = await element.getSize();
-    if (!(width > 0 && height > 0)) return false;
-    return (await element.getCSSProperty('visibility')).value === 'visible';
+    try {
+        const { width, height } = await element.getSize();
+        if (!(width > 0 && height > 0)) return false;
+        return (await element.getCSSProperty('visibility')).value === 'visible';
+    } catch (error) {
+        return false;
+    }
+}
+
+const XPATH_WAIT_TIMED_OUT = 'xpath wait timed out';
+
+/**
+ * The element an xpath from getXPath() (extension/locator.js) refers to: its
+ * first visible match (isRendered), waiting up to ELEMENT_WAIT_TIMEOUT_MS for
+ * one - an element a slow request fills in isn't there yet. Matches the page
+ * keeps hidden are skipped, the same way getXPath ignores them when it checks
+ * that a locator is unique: many sites repeat a link in a copy that only
+ * shows on a phone, and that copy can come first.
+ * @param {WebdriverIO.Browser} driver
+ * @param {string} xpath
+ */
+async function resolveXpathElement(driver, xpath) {
+    let found = null;
+    let matched = 0;
+    try {
+        await driver.waitUntil(async () => {
+            const elements = await driver.$$(xpath);
+            matched = elements.length;
+            for (const element of elements) {
+                if (await isRendered(element)) {
+                    found = element;
+                    return true;
+                }
+            }
+            return false;
+        }, { timeout: ELEMENT_WAIT_TIMEOUT_MS, timeoutMsg: XPATH_WAIT_TIMED_OUT });
+    } catch (error) {
+        if (error.message !== XPATH_WAIT_TIMED_OUT) throw error;
+        throw new Error(matched === 0
+            ? `No element found for xpath ${xpath} after ${ELEMENT_WAIT_TIMEOUT_MS}ms`
+            : `${matched} element(s) found for xpath ${xpath}, but none visible after ${ELEMENT_WAIT_TIMEOUT_MS}ms`);
+    }
+    return found;
 }
 
 /**
@@ -80,6 +94,9 @@ async function resolveShadowElement(driver, selector) {
     return element;
 }
 
+// A click is recorded with one locator, the xpath its scroll step uses too
+// (feature_writer.py). Recordings made before that clicked by href or id
+// instead; these two steps are kept so they still replay.
 Given('I click on tag with href {string}', async function (href) {
     const element = await this.driver.$(`a[href="${href}"]`);
     await waitUntilReady(element);
@@ -95,7 +112,6 @@ Given('I click on tag with id {string}', async function (id) {
 
 Given('I click on tag with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
-    await waitUntilReady(element);
     return await element.click();
 });
 
@@ -108,7 +124,6 @@ Given('I click on tag with xpath {string}', async function (xpath) {
  */
 Given('I scroll until I can see the element with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
-    await waitUntilReady(element);
     // Centered, not wdio's default (aligned to the top edge): a sticky or
     // fixed header would sit on top of a target scrolled to the top, and the
     // click that follows would be intercepted by it.
@@ -127,7 +142,6 @@ Given('I click on tag with shadow selector {string}', async function (selector) 
 
 Given('I select {string} in the dropdown with xpath {string}', async function (optionText, xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
-    await waitUntilReady(element);
     // By visible text, as recorded: it reads the same in the .feature as on the
     // page, and survives an option's value being renumbered.
     return await element.selectByVisibleText(optionText);
@@ -139,15 +153,12 @@ Given('I scroll the page to {int},{int}', async function (x, y) {
 
 Given('I scroll the element with xpath {string} to {int},{int}', async function (xpath, x, y) {
     const element = await resolveXpathElement(this.driver, xpath);
-    await waitUntilReady(element);
     return await this.driver.execute((el, left, top) => el.scrollTo(left, top), element, x, y);
 });
 
 Given('I drag the element with xpath {string} onto the element with xpath {string}', async function (sourceXpath, targetXpath) {
     const source = await resolveXpathElement(this.driver, sourceXpath);
-    await waitUntilReady(source);
     const target = await resolveXpathElement(this.driver, targetXpath);
-    await waitUntilReady(target);
     return await source.dragAndDrop(target);
 });
 
@@ -157,7 +168,6 @@ Given('I input {string}', async function (text) {
 
 Given('I type {string} into field with xpath {string}', async function (text, xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
-    await waitUntilReady(element);
     await element.click();
     // Without this, replaying into a field that already has content
     // (autofill, a default value) appends instead of matching what was

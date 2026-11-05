@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-    flush, plain, loadContentScript, loadBackground, loadSteps, loadStepsWithPage, makeDriver, names, registerFakeElement,
+    flush, plain, loadContentScript, loadBackground, loadSteps, loadStepsWithPage, makeDriver, makeElement, names, registerFakeElement,
 } = require('./support');
 
 // ---------------------------------------------------------------- content.js
@@ -84,7 +84,7 @@ test('a click reports only what becomes a step, not the element text', async () 
     page.click();
     await flush();
 
-    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['href', 'id', 'shadowSelector', 'tagName', 'xpath']);
+    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['shadowSelector', 'tagName', 'xpath']);
 });
 
 test('text typed into a field that keeps the focus is reported before a click on a suggestion, once', async () => {
@@ -184,7 +184,19 @@ test('an xpath step waits for an element that renders late, then acts on it', as
     const steps = loadSteps();
     await steps['I click on tag with xpath {string}'].call({ driver: makeDriver(log, { renderAfterCalls: 4 }) }, '//*[@id="late"]');
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'click']);
+    assert.deepEqual(names(log), ['waitUntil', 'click']);
+});
+
+test('an xpath step acts on the first visible match, skipping copies the page keeps hidden', async () => {
+    // The phone-only copy of a link comes first in the page and has no size on a desktop window.
+    const hiddenCopy = [];
+    const visibleLink = [];
+    const driver = makeDriver([]);
+    driver.$$ = async () => [makeElement(hiddenCopy, { size: { width: 0, height: 0 } }), makeElement(visibleLink)];
+
+    await loadSteps()['I click on tag with xpath {string}'].call({ driver }, '//a[@href="/es/noticias"]');
+    assert.deepEqual(names(hiddenCopy), []);
+    assert.deepEqual(names(visibleLink), ['click']);
 });
 
 test('an xpath step for an element that never renders fails with a clear message, not a TypeError', async () => {
@@ -203,8 +215,8 @@ test('the scroll step centers the element (not top-aligned under a sticky header
     const steps = loadSteps();
     await steps['I scroll until I can see the element with xpath {string}'].call({ driver: makeDriver(log) }, '//a');
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'scrollIntoView']);
-    assert.deepEqual(plain(log[2][1]), { block: 'center', inline: 'center' });
+    assert.deepEqual(names(log), ['waitUntil', 'scrollIntoView']);
+    assert.deepEqual(plain(log[1][1]), { block: 'center', inline: 'center' });
 });
 
 test('waits use an explicit timeout instead of the framework default', async () => {
@@ -212,8 +224,8 @@ test('waits use an explicit timeout instead of the framework default', async () 
     const steps = loadSteps();
     await steps['I click on tag with xpath {string}'].call({ driver: makeDriver(log) }, '//a');
 
-    const [, existOptions] = log.find(entry => entry[0] === 'waitForExist');
-    assert.ok(existOptions.timeout > 5000, `timeout was ${existOptions.timeout}`);
+    const [, waitOptions] = log.find(entry => entry[0] === 'waitUntil');
+    assert.ok(waitOptions.timeout > 5000, `timeout was ${waitOptions.timeout}`);
 });
 
 test('typing into a field waits for it, focuses it, clears it, then types', async () => {
@@ -221,7 +233,7 @@ test('typing into a field waits for it, focuses it, clears it, then types', asyn
     const steps = loadSteps();
     await steps['I type {string} into field with xpath {string}'].call({ driver: makeDriver(log, { renderAfterCalls: 2 }) }, 'hello', '//input');
 
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'click', 'clearValue', 'keys']);
+    assert.deepEqual(names(log), ['waitUntil', 'click', 'clearValue', 'keys']);
 });
 
 test('a transparent element (opacity 0) that takes up space is ready to be clicked', async () => {
@@ -229,7 +241,7 @@ test('a transparent element (opacity 0) that takes up space is ready to be click
     // WebdriverIO's isDisplayed() calls these hidden and waited for them forever.
     const log = [];
     await loadSteps()['I click on tag with xpath {string}'].call({ driver: makeDriver(log) }, '//*[@id="carousel"]/div[8]/span[1]');
-    assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'click']);
+    assert.deepEqual(names(log), ['waitUntil', 'click']);
 });
 
 test('an element with no size (display: none) or visibility: hidden is waited for, then fails clearly', async () => {
@@ -237,7 +249,7 @@ test('an element with no size (display: none) or visibility: hidden is waited fo
         const log = [];
         await assert.rejects(
             loadSteps()['I click on tag with xpath {string}'].call({ driver: makeDriver(log, hidden) }, '//a'),
-            /still not visible after 15000ms/,
+            /1 element\(s\) found for xpath \/\/a, but none visible after 15000ms/,
         );
         assert.ok(!names(log).includes('click'));
     }

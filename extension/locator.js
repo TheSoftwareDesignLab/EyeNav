@@ -9,8 +9,8 @@
  * rendering in a different order, ids generated at runtime. So each one is
  * built from what is stable about the element - a test id, a real id, its
  * name or label, a link's target, its visible text - and is only used if, on
- * the page as it is right now, it matches exactly one element: this one. The
- * absolute path from /html is the last resort.
+ * the page as it is right now, it matches no visible element but this one.
+ * The absolute path from /html is the last resort.
  */
 
 const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -27,7 +27,8 @@ const MAX_LOCATOR_VALUE_LENGTH = 80;
 /**
  * What a click on something inside it really is a click on: a click on the
  * <span> or <img> inside a link is a click on the link, and recording the
- * link lets the step use its href instead of a long path down to the span.
+ * link lets its locator use the link's href or text instead of a long path
+ * down to the span.
  */
 const CLICKABLE_SELECTOR = [
     'a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
@@ -151,21 +152,38 @@ function absoluteXPath(element) {
 }
 
 /**
- * Whether `xpath` matches exactly one element on the page right now, and
- * that element is `element`. The replay waits for the first match of the
- * xpath, so a locator that also matches anything else could act on the
- * wrong element.
+ * Whether an element is visible the way the replay checks it (isRendered in
+ * step.js, Playwright's definition): it takes up space and isn't
+ * visibility: hidden.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+function isRendered(element) {
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0 && getComputedStyle(element).visibility === 'visible';
+}
+
+/**
+ * Whether `xpath` finds `element` and nothing else. The replay acts on the
+ * first visible match of an xpath, so copies the page keeps hidden don't
+ * count against a visible element: many sites repeat a link in a copy that
+ * only shows on a phone, and counting it pushed such links down to a long
+ * positional path. Anything else the xpath matches could be acted on
+ * instead, so it has to match nothing else that is visible.
  * @param {string} xpath
  * @param {Element} element
  * @returns {boolean}
  */
 function locatesOnly(xpath, element) {
+    let matches;
     try {
-        const matches = document.evaluate(xpath, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-        return matches.snapshotLength === 1 && matches.snapshotItem(0) === element;
+        const snapshot = document.evaluate(xpath, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+        matches = Array.from({ length: snapshot.snapshotLength }, (_, index) => snapshot.snapshotItem(index));
     } catch (error) {
         return false;
     }
+    if (matches.length > 1 && isRendered(element)) matches = matches.filter(isRendered);
+    return matches.length === 1 && matches[0] === element;
 }
 
 function stableIdOf(element) {
@@ -369,14 +387,6 @@ function outermostHost(element) {
 
 // ---------------------------------------------------------------------- clicks
 
-function firstMatch(selector) {
-    try {
-        return document.querySelector(selector);
-    } catch (error) {
-        return null;
-    }
-}
-
 /**
  * The element a click was really on. A listener on the document only gets
  * the shadow host as event.target for a click inside a shadow root (a cookie
@@ -393,42 +403,28 @@ function clickedElement(event) {
     return clickable || target;
 }
 
-/** The id, if the id step's own lookup ("#" + id) lands on this element. */
-function clickableId(element) {
-    const id = stableIdOf(element);
-    if (!id || !/^[A-Za-z][\w-]*$/.test(id)) return null;
-    return firstMatch(`#${id}`) === element ? id : null;
-}
-
-/** The href, if the href step's own lookup (the first a[href="..."]) lands on this link. */
-function clickableHref(element) {
-    if (element.tagName.toLowerCase() !== 'a') return null;
-    const href = element.getAttribute('href');
-    if (!href || /["\\]/.test(href) || /^javascript:/i.test(href)) return null;
-    return firstMatch(`a[href="${href}"]`) === element ? href : null;
-}
-
 /**
  * Everything the backend needs to turn a click on `element` (see
- * clickedElement) into replayable steps. An element inside a shadow root
- * gets a shadow selector (XPath can't reach into one), built from the
+ * clickedElement) into replayable steps: one locator, which the replay both
+ * scrolls to and clicks. An element of the page gets its xpath, which
+ * already uses a link's href or an element's id when those are what
+ * identifies it best (getXPath). An element inside a shadow root gets a
+ * shadow selector instead (XPath can't reach into one), built from the
  * element itself or from its nearest ancestor with something stable. Only if
  * nothing up to its host has, the click falls back to the host, as before.
  * @param {Element} element
- * @returns {{tagName: string, href: ?string, id: ?string, xpath: ?string, shadowSelector: ?string}}
+ * @returns {{tagName: string, xpath: ?string, shadowSelector: ?string}}
  */
 function describeClickTarget(element) {
     if (shadowRootOf(element)) {
         const shadowSelector = getShadowSelector(element);
         if (shadowSelector) {
-            return { tagName: element.localName, href: null, id: null, xpath: null, shadowSelector };
+            return { tagName: element.localName, xpath: null, shadowSelector };
         }
         element = outermostHost(element);
     }
     return {
         tagName: element.tagName.toLowerCase(),
-        href: clickableHref(element),
-        id: clickableId(element),
         xpath: getXPath(element),
         shadowSelector: null,
     };

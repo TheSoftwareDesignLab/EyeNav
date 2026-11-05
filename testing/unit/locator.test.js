@@ -1,8 +1,9 @@
 // Run from the repo root:  node --test testing/unit/*.test.js
 //
 // extension/locator.js on real pages in Chromium: which locator a click
-// records, and that the replay's own lookup for it (XPath, a[href], #id, or
-// WebdriverIO's ">>>" shadow lookup) finds that element and nothing else.
+// records, and that the replay's own lookup for it (the first visible match
+// of its XPath, or WebdriverIO's ">>>" shadow lookup) finds that element, and
+// no other visible one.
 // XPath, CSS and shadow DOM have to behave exactly as in a browser for this,
 // so it uses the Chromium the clean recording environment installs
 // (npm install in environment/), and is skipped without it or without
@@ -70,17 +71,17 @@ async function record(selector, options) {
     await page.click(selector, options);
     return page.evaluate(() => {
         const recorded = window.recorded;
-        const onlyMatch = (xpath) => {
+        // The replay acts on the first visible match (resolveXpathElement in step.js).
+        const onlyVisibleMatch = (xpath) => {
             const matches = document.evaluate(xpath, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-            return matches.snapshotLength === 1 ? matches.snapshotItem(0) : null;
+            const visible = Array.from({ length: matches.snapshotLength }, (_, i) => matches.snapshotItem(i)).filter(isRendered);
+            return visible.length === 1 ? visible[0] : null;
         };
         const target = recorded.shadowSelector ? window.clicked : outermostHost(window.clicked);
         return {
             ...recorded,
             replayFinds: {
-                xpath: recorded.xpath ? onlyMatch(recorded.xpath) === target : null,
-                href: recorded.href ? document.querySelector(`a[href="${recorded.href}"]`) === target : null,
-                id: recorded.id ? document.querySelector(`#${recorded.id}`) === target : null,
+                xpath: recorded.xpath ? onlyVisibleMatch(recorded.xpath) === target : null,
                 shadow: recorded.shadowSelector
                     ? querySelectorShadowDom.querySelectorDeep(recorded.shadowSelector) === target : null,
             },
@@ -96,9 +97,8 @@ test('a click on the text inside a link is recorded on the link, by its href', {
     const click = await record('text=La Universidad');
 
     assert.equal(click.tagName, 'a');
-    assert.equal(click.href, '/es/la-universidad');
     assert.equal(click.xpath, '//a[@href="/es/la-universidad"]');
-    assert.deepEqual(click.replayFinds, { xpath: true, href: true, id: null, shadow: null });
+    assert.deepEqual(click.replayFinds, { xpath: true, shadow: null });
 });
 
 test('elements a widget injects at the top of the page do not shift the locator', { skip }, async () => {
@@ -131,7 +131,6 @@ test('ids generated at runtime are not recorded; the visible text is used instea
     await open('<div class="ad"><button id="skip-button:2">Omitir</button></div>');
     const click = await record('button');
 
-    assert.equal(click.id, null);
     assert.equal(click.xpath, '//button[normalize-space()="Omitir"]');
     assert.equal(click.replayFinds.xpath, true);
 });
@@ -154,18 +153,43 @@ test('an id two elements share is not recorded', { skip }, async () => {
     await open('<button id="save">Guardar borrador</button><button id="save">Guardar</button>');
     const click = await record('text="Guardar"');
 
-    assert.equal(click.id, null);
     assert.equal(click.xpath, '//button[normalize-space()="Guardar"]');
     assert.equal(click.replayFinds.xpath, true);
 });
 
-test('a link is not recorded by href when an earlier, hidden link has the same one', { skip }, async () => {
-    // The href step clicks the FIRST a[href=...]: here the hidden mobile-menu copy.
+test('a hidden copy of a link (its phone-only version) does not push it to a longer locator', { skip }, async () => {
+    // As on uniandes.edu.co: each section's link twice, the copy for phones
+    // hidden on a desktop window, and every one labelled "action-button".
+    // Counting the copy made the link's href ambiguous and the click was
+    // recorded with an 18-step positional path instead.
+    const section = (id, href, text) => `<div id="${id}"><div><div class="title">
+            <a href="${href}" aria-label="action-button">${text}</a>
+        </div></div>
+        <div class="bottom-button" style="display: none">
+            <a href="${href}" aria-label="action-button">${text}</a>
+        </div></div>`;
+    await open(section('block-noticias', '/es/noticias', 'Consulta todas las noticias')
+        + section('block-medios', '/es/colecciones/uniandes-en-medios', 'Consulta todas las notas'));
+    const click = await record('#block-noticias .title a');
+
+    assert.equal(click.xpath, '//a[@href="/es/noticias"]');
+    assert.equal(click.replayFinds.xpath, true);
+});
+
+test('a hidden copy that comes first in the page is skipped by the replay too', { skip }, async () => {
     await open(`<div hidden><a href="/contacto">Contacto</a></div>
         <footer><a href="/contacto">Contáctenos</a></footer>`);
     const click = await record('footer a');
 
-    assert.equal(click.href, null);
+    assert.equal(click.xpath, '//a[@href="/contacto"]');
+    assert.equal(click.replayFinds.xpath, true);
+});
+
+test('a link whose copy is visible too is not recorded by an href both share', { skip }, async () => {
+    await open(`<nav><a href="/contacto">Contacto</a></nav>
+        <footer><a href="/contacto">Contáctenos</a></footer>`);
+    const click = await record('footer a');
+
     assert.equal(click.xpath, '//a[normalize-space()="Contáctenos"]');
     assert.equal(click.replayFinds.xpath, true);
 });
@@ -175,8 +199,7 @@ test('a test id is the first choice for the xpath', { skip }, async () => {
     const click = await record('button');
 
     assert.equal(click.xpath, '//*[@data-testid="submit-order"]');
-    assert.equal(click.id, 'pay');
-    assert.deepEqual(click.replayFinds, { xpath: true, href: null, id: true, shadow: null });
+    assert.deepEqual(click.replayFinds, { xpath: true, shadow: null });
 });
 
 test('a click inside an open shadow root is recorded with a selector that reaches into it', { skip }, async () => {
@@ -196,7 +219,7 @@ test('a click inside an open shadow root is recorded with a selector that reache
     assert.equal(click.tagName, 'button');
     assert.equal(click.shadowSelector, 'button[data-testid="uc-accept-all-button"]');
     assert.equal(click.xpath, null);
-    assert.deepEqual(click.replayFinds, { xpath: null, href: null, id: null, shadow: true });
+    assert.deepEqual(click.replayFinds, { xpath: null, shadow: true });
 });
 
 test('a click on shadow content with nothing stable of its own is anchored to the nearest ancestor that has', { skip }, async () => {

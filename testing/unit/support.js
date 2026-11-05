@@ -236,6 +236,7 @@ function makeDriver(log, { renderAfterCalls = 0, size, visibility } = {}) {
         $$: async () => (++lookups > renderAfterCalls ? [element] : []),
         $: async () => element,
         waitUntil: async (condition, options) => {
+            log.push(['waitUntil', options]);
             for (let attempt = 0; attempt < 50; attempt++) {
                 if (await condition()) return true;
             }

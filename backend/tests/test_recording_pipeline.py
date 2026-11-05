@@ -34,7 +34,7 @@ def wait_for(condition, timeout=3.0):
 
 
 def click_event(**data):
-    payload = {"selector": None, "href": None, "id": None, "xpath": None}
+    payload = {"selector": None, "xpath": None}
     payload.update(data)
     return event_model.build_event("browser", "click", payload)
 
@@ -88,7 +88,7 @@ class EventModelTests(unittest.TestCase):
 
 
 class FeatureWriterTests(unittest.TestCase):
-    def test_click_with_xpath_only_scrolls_then_clicks(self):
+    def test_click_scrolls_to_and_clicks_the_same_xpath(self):
         step = feature_writer.to_gherkin_step(click_event(xpath='//*[@id="a"]'))
         self.assertEqual(
             step,
@@ -96,18 +96,15 @@ class FeatureWriterTests(unittest.TestCase):
             '\tAnd I click on tag with xpath "//*[@id=\\"a\\"]"',
         )
 
-    def test_click_by_href_or_id_still_scrolls_to_the_exact_element_by_xpath(self):
-        by_href = feature_writer.to_gherkin_step(click_event(href="http://x", xpath="//a[1]"))
-        by_id = feature_writer.to_gherkin_step(click_event(id="go", xpath="//a[1]"))
-        self.assertEqual(by_href.split("\n"), [
-            '\tAnd I scroll until I can see the element with xpath "//a[1]"',
-            '\tAnd I click on tag with href "http://x"',
+    def test_a_click_is_located_by_its_xpath_alone(self):
+        # One locator per click: an href or id the event may still carry
+        # (older payloads did) is not a second one the step depends on.
+        step = feature_writer.to_gherkin_step(click_event(href="http://x", id="go", xpath='//a[@href="http://x"]'))
+        self.assertEqual(step.split("\n"), [
+            '\tAnd I scroll until I can see the element with xpath "//a[@href=\\"http://x\\"]"',
+            '\tAnd I click on tag with xpath "//a[@href=\\"http://x\\"]"',
         ])
-        self.assertEqual(by_id.split("\n")[1], '\tAnd I click on tag with id "go"')
-
-    def test_click_without_xpath_has_no_scroll_step(self):
-        step = feature_writer.to_gherkin_step(click_event(href="http://x"))
-        self.assertEqual(step, '\tAnd I click on tag with href "http://x"')
+        self.assertIsNone(feature_writer.to_gherkin_step(click_event(href="http://x", id="go")))
 
     def test_click_inside_a_shadow_root_scrolls_and_clicks_by_its_shadow_selector(self):
         step = feature_writer.to_gherkin_step(click_event(shadow_selector='button[data-testid="uc-accept-all-button"]'))
@@ -215,12 +212,12 @@ class RouteTests(RecordingTestCase):
     def test_click_and_resize_are_recorded_in_order(self):
         self.start()
         session = session_manager._active_session
-        self.client.post("/tag-info", json={"id": "submit", "xpath": '//*[@id="submit"]'})
+        self.client.post("/tag-info", json={"xpath": '//*[@id="submit"]'})
         self.client.post("/viewport-info", json={"width": 900, "height": 500})
         self.client.post("/stop")
         steps = [line.strip() for line in read(session.test_file).splitlines() if line.strip()]
         scroll = next(i for i, s in enumerate(steps) if s.startswith("And I scroll until"))
-        click = next(i for i, s in enumerate(steps) if s.startswith("And I click on tag with id"))
+        click = next(i for i, s in enumerate(steps) if s.startswith("And I click on tag with xpath"))
         resize = next(i for i, s in enumerate(steps) if s == "And I set the viewport to 900x500")
         self.assertLess(scroll, click)
         self.assertLess(click, resize)
@@ -229,7 +226,7 @@ class RouteTests(RecordingTestCase):
         self.start()
         session = session_manager._active_session
         self.client.post("/tag-info", json={"tagName": "button", "shadowSelector": 'button[data-testid="ok"]',
-                                            "href": None, "id": None, "xpath": None})
+                                            "xpath": None})
         self.client.post("/stop")
         self.assertIn('And I click on tag with shadow selector "button[data-testid=\\"ok\\"]"', read(session.test_file))
 
@@ -242,7 +239,7 @@ class RouteTests(RecordingTestCase):
             self.client.post("/key-info", json={"key": "Enter"})
             self.client.post("/history-info", json={"direction": "back"})
             publish.assert_not_called()
-            self.client.post("/tag-info", json={"id": "x", "xpath": "//a"})
+            self.client.post("/tag-info", json={"xpath": "//a"})
             publish.assert_called_once()
 
 
@@ -271,8 +268,8 @@ class SessionLifecycleTests(RecordingTestCase):
             self.assertTrue(logger_thread.is_alive())
             self.assertTrue(event_bus._queue.empty(), "a failed stop must not leave a stop sentinel behind")
 
-            event_bus.publish("browser", "click", {"selector": None, "href": None, "id": "still", "xpath": None})
-            self.assertTrue(wait_for(lambda: 'click on tag with id "still"' in read(session.test_file)))
+            event_bus.publish("browser", "click", {"selector": None, "xpath": "//still"})
+            self.assertTrue(wait_for(lambda: 'click on tag with xpath "//still"' in read(session.test_file)))
 
             release.set()
             session_manager.stop_session()
@@ -282,12 +279,12 @@ class SessionLifecycleTests(RecordingTestCase):
     def test_a_new_session_ignores_a_stale_stop_sentinel(self):
         event_bus.stop()  # left behind by an earlier stop
         session = session_manager.start_session("P", "http://x", "en-us", "mouse_keyboard")
-        event_bus.publish("browser", "click", {"selector": None, "href": None, "id": "after", "xpath": None})
+        event_bus.publish("browser", "click", {"selector": None, "xpath": "//after"})
         session_manager.stop_session()
-        self.assertIn('click on tag with id "after"', read(session.test_file))
+        self.assertIn('click on tag with xpath "//after"', read(session.test_file))
 
     def test_a_new_session_does_not_inherit_events_nobody_consumed(self):
-        event_bus.publish("browser", "click", {"selector": None, "href": None, "id": "orphan", "xpath": None})
+        event_bus.publish("browser", "click", {"selector": None, "xpath": "//orphan"})
         session = session_manager.start_session("P", "http://x", "en-us", "mouse_keyboard")
         session_manager.stop_session()
         self.assertNotIn("orphan", read(session.test_file))

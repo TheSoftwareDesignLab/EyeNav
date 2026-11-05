@@ -203,7 +203,7 @@ class InteractionRouteTests(RecordingTestCase):
         self.assertEqual(self.recorded_steps(), [])
 
     def test_interactions_keep_the_order_they_were_reported_in(self):
-        self.client.post("/tag-info", json={"id": "open", "xpath": '//*[@id="open"]'})
+        self.client.post("/tag-info", json={"xpath": '//*[@id="open"]'})
         self.client.post("/select-info", json={"text": "B", "xpath": "//select"})
         self.client.post("/scroll-info", json={"x": 0, "y": 500})
         self.client.post("/drag-info", json={"sourceXpath": "//li[1]", "targetXpath": "//li[2]"})
