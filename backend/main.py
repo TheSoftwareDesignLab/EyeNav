@@ -109,17 +109,18 @@ def _as_str(value):
     return value[:MAX_FIELD_LENGTH] if isinstance(value, str) else None
 
 
-# Largest scroll offset accepted, in either direction (a right-to-left page
-# scrolls to negative x). Real pages are far smaller; the cap only keeps a
-# hostile value from reaching the replay step as an absurd number.
-MAX_SCROLL_OFFSET = 10_000_000
+# Largest offset accepted, in either direction: a scroll position (a
+# right-to-left page scrolls to negative x) or where a click landed from its
+# element's center. Real pages are far smaller; the cap only keeps a hostile
+# value from reaching the replay step as an absurd number.
+MAX_OFFSET = 10_000_000
 
 
 def _as_offset(value):
     """
-    Returns value as a whole number within +-MAX_SCROLL_OFFSET, or None - the
-    scroll counterpart of session_recorder.parse_viewport_dimension, except
-    that 0 is a valid position (the top of the page) and so is a negative one.
+    Returns value as a whole number within +-MAX_OFFSET, or None - the
+    counterpart of session_recorder.parse_viewport_dimension for scroll
+    positions and click offsets, where 0 and negative numbers are valid.
     A JSON boolean, NaN, Infinity or anything that isn't a number is rejected.
     """
     if isinstance(value, bool):
@@ -128,7 +129,7 @@ def _as_offset(value):
         parsed = int(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    return parsed if abs(parsed) <= MAX_SCROLL_OFFSET else None
+    return parsed if abs(parsed) <= MAX_OFFSET else None
 
 
 def _publish_browser_event(event_type, data, skip_in_modes=()):
@@ -243,11 +244,19 @@ def tag_info():
     tag_name = _as_str(data.get('tagName'))
     xpath = _as_str(data.get('xpath'))
     shadow_selector = _as_str(data.get('shadowSelector'))
+    # Where a click on something that isn't a control landed, from the
+    # element's center (clickOffset in extension/locator.js); kept only as a
+    # pair, since the replay needs both.
+    offset_x, offset_y = _as_offset(data.get('offsetX')), _as_offset(data.get('offsetY'))
+    if offset_x is None or offset_y is None:
+        offset_x = offset_y = None
 
     error = _publish_browser_event("click", {
         "selector": tag_name,
         "xpath": xpath,
-        "shadow_selector": shadow_selector})
+        "shadow_selector": shadow_selector,
+        "offset_x": offset_x,
+        "offset_y": offset_y})
     if error:
         return error
 

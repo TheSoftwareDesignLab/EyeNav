@@ -54,7 +54,7 @@ async function open(html) {
     await page.evaluate(() => {
         document.addEventListener('click', (event) => {
             window.clicked = clickedElement(event);
-            window.recorded = describeClickTarget(window.clicked);
+            window.recorded = describeClickTarget(window.clicked, event);
         }, true);
         // A followed link or a submitted form would load another page, and
         // what was recorded with it.
@@ -99,6 +99,30 @@ test('a click on the text inside a link is recorded on the link, by its href', {
     assert.equal(click.tagName, 'a');
     assert.equal(click.xpath, '//a[@href="/es/la-universidad"]');
     assert.deepEqual(click.replayFinds, { xpath: true, shadow: null });
+    // A link is replayed at its center: no offset.
+    assert.deepEqual([click.offsetX, click.offsetY], [null, null]);
+});
+
+test('a click on something that is not a control records where it landed, from its center', { skip }, async () => {
+    // Like a home page banner: clicked on its own area, with a link at its center.
+    await open(`<section id="banner" style="position: relative; width: 800px; height: 400px">
+        <a href="/es/noticia" style="position: absolute; left: 350px; top: 180px; width: 100px; height: 40px">Ver noticia</a>
+    </section>`);
+    const click = await record('#banner', { position: { x: 100, y: 50 } });
+
+    assert.equal(click.xpath, '//*[@id="banner"]');
+    assert.deepEqual([click.offsetX, click.offsetY], [-300, -150]);
+    // At the center the replay would click the link; at the recorded point, the banner.
+    const hits = await page.evaluate(() => {
+        const box = document.getElementById('banner').getBoundingClientRect();
+        const centerX = box.left + box.width / 2;
+        const centerY = box.top + box.height / 2;
+        return {
+            center: document.elementFromPoint(centerX, centerY).tagName,
+            recordedPoint: document.elementFromPoint(centerX - 300, centerY - 150).id,
+        };
+    });
+    assert.deepEqual(hits, { center: 'A', recordedPoint: 'banner' });
 });
 
 test('elements a widget injects at the top of the page do not shift the locator', { skip }, async () => {

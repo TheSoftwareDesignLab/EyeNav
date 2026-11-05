@@ -404,6 +404,29 @@ function clickedElement(event) {
 }
 
 /**
+ * Where a click on something that isn't a control landed: how many pixels
+ * from the element's center, or null to replay it at the center. The replay
+ * clicks a link, button or field at its center, which is safest if it has
+ * changed size; but a click on a banner, a section or an image that is no
+ * link landed on that element's own area, and its center may hold something
+ * else entirely - a carousel's link, a card's button - that the replay would
+ * click instead. Only a real pointer click has a position (a click from the
+ * keyboard has detail 0).
+ * @param {Element} element the element the click is recorded on
+ * @param {MouseEvent} [event]
+ * @returns {?{x: number, y: number}}
+ */
+function clickOffset(element, event) {
+    if (!event || !(event.detail > 0) || typeof event.clientX !== 'number') return null;
+    if (typeof element.matches === 'function' && element.matches(CLICKABLE_SELECTOR)) return null;
+    const box = element.getBoundingClientRect();
+    return {
+        x: Math.round(event.clientX - (box.left + box.width / 2)),
+        y: Math.round(event.clientY - (box.top + box.height / 2)),
+    };
+}
+
+/**
  * Everything the backend needs to turn a click on `element` (see
  * clickedElement) into replayable steps: one locator, which the replay both
  * scrolls to and clicks. An element of the page gets its xpath, which
@@ -412,20 +435,26 @@ function clickedElement(event) {
  * shadow selector instead (XPath can't reach into one), built from the
  * element itself or from its nearest ancestor with something stable. Only if
  * nothing up to its host has, the click falls back to the host, as before.
+ * A click on something that isn't a control also says where it landed
+ * (clickOffset).
  * @param {Element} element
- * @returns {{tagName: string, xpath: ?string, shadowSelector: ?string}}
+ * @param {MouseEvent} [event] the click, for where it landed
+ * @returns {{tagName: string, xpath: ?string, shadowSelector: ?string, offsetX: ?number, offsetY: ?number}}
  */
-function describeClickTarget(element) {
-    if (shadowRootOf(element)) {
-        const shadowSelector = getShadowSelector(element);
-        if (shadowSelector) {
-            return { tagName: element.localName, xpath: null, shadowSelector };
-        }
+function describeClickTarget(element, event) {
+    let xpath = null;
+    let shadowSelector = null;
+    if (shadowRootOf(element)) shadowSelector = getShadowSelector(element);
+    if (!shadowSelector) {
         element = outermostHost(element);
+        xpath = getXPath(element);
     }
+    const offset = clickOffset(element, event);
     return {
-        tagName: element.tagName.toLowerCase(),
-        xpath: getXPath(element),
-        shadowSelector: null,
+        tagName: element.localName || element.tagName.toLowerCase(),
+        xpath,
+        shadowSelector,
+        offsetX: offset ? offset.x : null,
+        offsetY: offset ? offset.y : null,
     };
 }

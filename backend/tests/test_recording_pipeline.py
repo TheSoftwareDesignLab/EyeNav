@@ -106,6 +106,19 @@ class FeatureWriterTests(unittest.TestCase):
         ])
         self.assertIsNone(feature_writer.to_gherkin_step(click_event(href="http://x", id="go")))
 
+    def test_a_click_that_landed_off_center_is_replayed_at_that_point(self):
+        step = feature_writer.to_gherkin_step(click_event(xpath='//*[@id="banner"]', offset_x=-320, offset_y=85))
+        self.assertEqual(step.split("\n"), [
+            '\tAnd I scroll until I can see the element with xpath "//*[@id=\\"banner\\"]"',
+            '\tAnd I click on tag with xpath "//*[@id=\\"banner\\"]" at -320,85 from its center',
+        ])
+        shadow = feature_writer.to_gherkin_step(click_event(shadow_selector="div.banner", offset_x=0, offset_y=-12))
+        self.assertEqual(shadow.split("\n")[1], '\tAnd I click on tag with shadow selector "div.banner" at 0,-12 from its center')
+
+    def test_a_click_with_half_an_offset_is_replayed_at_the_center(self):
+        step = feature_writer.to_gherkin_step(click_event(xpath="//section", offset_x=10, offset_y=None))
+        self.assertEqual(step.split("\n")[1], '\tAnd I click on tag with xpath "//section"')
+
     def test_click_inside_a_shadow_root_scrolls_and_clicks_by_its_shadow_selector(self):
         step = feature_writer.to_gherkin_step(click_event(shadow_selector='button[data-testid="uc-accept-all-button"]'))
         self.assertEqual(step.split("\n"), [
@@ -221,6 +234,18 @@ class RouteTests(RecordingTestCase):
         resize = next(i for i, s in enumerate(steps) if s == "And I set the viewport to 900x500")
         self.assertLess(scroll, click)
         self.assertLess(click, resize)
+
+    def test_where_a_click_landed_is_recorded_only_as_a_valid_pair(self):
+        self.start()
+        session = session_manager._active_session
+        self.client.post("/tag-info", json={"tagName": "section", "xpath": "//section", "offsetX": -320, "offsetY": 85})
+        for bad in ({"offsetX": True, "offsetY": 3}, {"offsetX": "left", "offsetY": 3}, {"offsetX": 5},
+                    {"offsetX": 1e300, "offsetY": 3}):
+            self.client.post("/tag-info", json={"tagName": "div", "xpath": "//div", **bad})
+        self.client.post("/stop")
+        clicks = [line.strip() for line in read(session.test_file).splitlines() if "I click on tag" in line]
+        self.assertEqual(clicks, ['And I click on tag with xpath "//section" at -320,85 from its center']
+                         + ['And I click on tag with xpath "//div"'] * 4)
 
     def test_a_click_inside_a_shadow_root_is_recorded_by_its_shadow_selector(self):
         self.start()

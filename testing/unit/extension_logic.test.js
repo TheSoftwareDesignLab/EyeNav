@@ -84,7 +84,7 @@ test('a click reports only what becomes a step, not the element text', async () 
     page.click();
     await flush();
 
-    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['shadowSelector', 'tagName', 'xpath']);
+    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['offsetX', 'offsetY', 'shadowSelector', 'tagName', 'xpath']);
 });
 
 test('text typed into a field that keeps the focus is reported before a click on a suggestion, once', async () => {
@@ -208,6 +208,53 @@ test('an xpath step for an element that never renders fails with a clear message
         steps['I click on tag with xpath {string}'].call({ driver }, '//*[@id="ghost"]'),
         /No element found for xpath \/\/\*\[@id="ghost"\]/,
     );
+});
+
+test('a click recorded where it landed is replayed at that point, not at the center', async () => {
+    // A banner whose center holds a link the user never clicked.
+    const log = [];
+    const { steps, page } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = makeDriver(log, { size: { width: 1280, height: 492 }, box: { left: 0, top: 100, width: 1280, height: 492 } });
+    await steps['I click on tag with xpath {string} at {int},{int} from its center'].call({ driver }, '//*[@id="block-bannerhome"]', -320, 85);
+
+    assert.deepEqual(names(log), ['waitUntil', 'execute', 'click']);
+    assert.deepEqual(plain(log[2][1]), { x: -320, y: 85 });
+    assert.deepEqual(page.calls, [], 'the point is already on screen');
+});
+
+test('the point is kept inside an element that is smaller than when it was recorded', async () => {
+    const log = [];
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    await steps['I click on tag with xpath {string} at {int},{int} from its center'].call(
+        { driver: makeDriver(log, { size: { width: 100, height: 50 } }) }, '//section', -320, 85);
+    assert.deepEqual(plain(log.find(entry => entry[0] === 'click')[1]), { x: -49, y: 24 });
+});
+
+test('a point off screen, on an element taller than the window, is scrolled to before the click', async () => {
+    const log = [];
+    const { steps, page } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = makeDriver(log, { size: { width: 1280, height: 3000 }, box: { left: 0, top: -1148, width: 1280, height: 3000 } });
+    await steps['I click on tag with xpath {string} at {int},{int} from its center'].call({ driver }, '//main', 0, 1200);
+
+    // The element's center is at -1148 + 1500 = 352, so the point is at 1552,
+    // below a 703 px window: the page is scrolled to put it in the middle.
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0][0], 'window.scrollBy');
+    assert.equal(page.calls[0][1].top, 1552 - 703 / 2);
+    assert.deepEqual(plain(log.find(entry => entry[0] === 'click')[1]), { x: 0, y: 1200 });
+});
+
+test('a click in a shadow root recorded where it landed is replayed there too', async () => {
+    const log = [];
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = makeDriver(log, { size: { width: 600, height: 200 } });
+    const lookup = driver.$;
+    driver.$ = (selector) => { log.push(['$', selector]); return lookup(selector); };
+    await steps['I click on tag with shadow selector {string} at {int},{int} from its center'].call(
+        { driver }, 'div[data-testid="uc-message-container"]', 120, -40);
+
+    assert.deepEqual(log[0], ['$', '>>>div[data-testid="uc-message-container"]']);
+    assert.deepEqual(plain(log.find(entry => entry[0] === 'click')[1]), { x: 120, y: -40 });
 });
 
 test('the scroll step centers the element (not top-aligned under a sticky header)', async () => {

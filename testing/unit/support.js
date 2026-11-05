@@ -204,7 +204,8 @@ function loadSteps() {
 }
 
 // size/visibility: what the page reports for it; { width: 0, height: 0 } is display: none.
-function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visible' } = {}) {
+// box: where it is in the window, for steps that read it in the page.
+function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visible', box } = {}) {
     return {
         selector: '//fake',
         waitForExist: async (options) => { log.push(['waitForExist', options]); },
@@ -217,7 +218,8 @@ function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visi
             }
             throw new Error(options.timeoutMsg);
         },
-        click: async () => { log.push(['click']); },
+        click: async (options) => { log.push(options === undefined ? ['click'] : ['click', options]); },
+        getBoundingClientRect: () => box || { left: 0, top: 0, width: size.width, height: size.height },
         clearValue: async () => { log.push(['clearValue']); },
         scrollIntoView: async (options) => { log.push(['scrollIntoView', options]); },
         selectByVisibleText: async (text) => { log.push(['selectByVisibleText', text]); },
@@ -229,9 +231,9 @@ function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visi
 
 // $$ answers [] until `renderAfterCalls` lookups have happened, like WebdriverIO
 // does for an element a slow request has not rendered yet.
-function makeDriver(log, { renderAfterCalls = 0, size, visibility } = {}) {
+function makeDriver(log, { renderAfterCalls = 0, size, visibility, box } = {}) {
     let lookups = 0;
-    const element = makeElement(log, { size, visibility });
+    const element = makeElement(log, { size, visibility, box });
     return {
         $$: async () => (++lookups > renderAfterCalls ? [element] : []),
         $: async () => element,

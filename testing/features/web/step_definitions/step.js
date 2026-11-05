@@ -115,6 +115,45 @@ Given('I click on tag with xpath {string}', async function (xpath) {
     return await element.click();
 });
 
+/** An offset kept inside an element of `size` pixels, in case it is smaller than when it was recorded. */
+function insideElement(offset, size) {
+    const limit = Math.max(0, Math.floor(size / 2) - 1);
+    return Math.max(-limit, Math.min(limit, offset));
+}
+
+/**
+ * Clicks `element` where the recording clicked it: x,y pixels from its
+ * center. Recorded for a click on something that isn't a control (a banner,
+ * a section): its center may hold a link or button the user never clicked.
+ * The scroll step before it centers the element, so on an element taller or
+ * wider than the window the point can still be off screen; the page is
+ * scrolled to it first then. A real mouse click at that point, as WebdriverIO
+ * makes for click({ x, y }).
+ * @param {WebdriverIO.Browser} driver
+ * @param {WebdriverIO.Element} element
+ * @param {number} x
+ * @param {number} y
+ */
+async function clickAtOffset(driver, element, x, y) {
+    const { width, height } = await element.getSize();
+    const offsetX = insideElement(x, width);
+    const offsetY = insideElement(y, height);
+    await driver.execute((target, dx, dy) => {
+        const box = target.getBoundingClientRect();
+        const pointX = box.left + box.width / 2 + dx;
+        const pointY = box.top + box.height / 2 + dy;
+        if (pointX < 0 || pointY < 0 || pointX >= innerWidth || pointY >= innerHeight) {
+            window.scrollBy({ left: pointX - innerWidth / 2, top: pointY - innerHeight / 2, behavior: 'instant' });
+        }
+    }, element, offsetX, offsetY);
+    return element.click({ x: offsetX, y: offsetY });
+}
+
+Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
+    const element = await resolveXpathElement(this.driver, xpath);
+    return await clickAtOffset(this.driver, element, x, y);
+});
+
 /**
  * Scrolls the target element into view before the click step that follows
  * it tries to act on it - feature_writer.py emits this ahead of every click
@@ -138,6 +177,11 @@ Given('I scroll until I can see the element with shadow selector {string}', asyn
 Given('I click on tag with shadow selector {string}', async function (selector) {
     const element = await resolveShadowElement(this.driver, selector);
     return await element.click();
+});
+
+Given('I click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
+    const element = await resolveShadowElement(this.driver, selector);
+    return await clickAtOffset(this.driver, element, x, y);
 });
 
 Given('I select {string} in the dropdown with xpath {string}', async function (optionText, xpath) {

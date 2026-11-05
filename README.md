@@ -122,6 +122,7 @@ Locators are built in `extension/locator.js` to survive the page being loaded ag
 - The XPath is the first of these that matches no other visible element on the page: a test id (`data-testid`, `data-test`, `data-cy`, …), the element's `id`, `name`, `aria-label`, `placeholder`, `title`, `alt`, a link's `href`, a link's or button's visible text; then a short path from the nearest ancestor that has a test id or `id`; and only as a last resort the absolute path from `/html`.
 - Copies of an element that the page keeps hidden do not count, such as the phone-only version of a link that many sites repeat. The replay acts on the first visible match of the XPath.
 - Ids that look generated at runtime (`:r1:`, `skip-button:2`, `ember1234`, `edit-submit--2`, hashes) are never used.
+- A link, button or field is clicked at its center when replayed. A click on something else (a banner, a section, an image without a link) also records where it landed, in pixels from the element's center, and is replayed at that point: the element's center may hold a link or button that was never clicked. If the element is smaller when replayed, the point is moved inside it.
 - A click inside an open shadow root (cookie banners such as Usercentrics, web components) is recorded with a CSS selector, which the replay looks up through every shadow root (WebdriverIO's `>>>`): the element's own test id, `id`, `name`, `aria-label`, … or, when it has none (the text of a banner), the nearest ancestor that has one followed by the positions down to the element, such as `div[data-testid="uc-message-container"] > div:nth-child(1) > p:nth-child(1)`. Only if nothing up to the shadow host has one is the click recorded on the host.
 
 Every click is preceded by a step that scrolls the element into view.
@@ -130,7 +131,7 @@ Every click is preceded by a step that scrolls the element into view.
 
 | Interaction | Step in the `.feature` |
 |---|---|
-| Click | `I scroll until I can see the element with xpath "…"`, then `I click on tag with xpath "…"`, with the same XPath |
+| Click | `I scroll until I can see the element with xpath "…"`, then `I click on tag with xpath "…"`, with the same XPath. A click on something that is not a link, button or field ends in `at X,Y from its center` |
 | Click inside a shadow root | `I scroll until I can see the element with shadow selector "…"`, then `I click on tag with shadow selector "…"` |
 | Text typed into a field, or into a `contenteditable` region (read when focus leaves it, or before a click elsewhere while the field keeps focus, as when picking a search suggestion) | `I type "…" into field with xpath "…"` |
 | Enter pressed in a single-line text field | `I hit enter`, after the field's text |

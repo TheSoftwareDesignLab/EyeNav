@@ -158,7 +158,7 @@ function handleClick(event) {
     // Only what the backend turns into a step (see locator.js). textContent
     // used to be sent too (and ignored there): a click on <body> or a large
     // container posted the whole page's text, whatever it contained.
-    reportEvent('/tag-info', describeClickTarget(element), 'Clicked');
+    reportEvent('/tag-info', describeClickTarget(element, event), 'Clicked');
 }
 
 /**

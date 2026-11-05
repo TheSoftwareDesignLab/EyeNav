@@ -43,6 +43,14 @@ def to_gherkin_step(event):
     data = event.data
 
     if event.type == "click":
+        # A click on something that isn't a control (a banner, a section)
+        # is replayed where it landed, x,y pixels from the element's center,
+        # not at the center, which may hold something else (clickOffset in
+        # extension/locator.js).
+        offset_x, offset_y = data.get("offset_x"), data.get("offset_y")
+        at = (f" at {offset_x},{offset_y} from its center"
+              if isinstance(offset_x, int) and isinstance(offset_y, int) else "")
+
         # A click inside a shadow root (a cookie banner, a web component) has
         # no xpath - XPath can't reach into one - but a CSS selector the
         # replay looks up through every open shadow root (getShadowSelector
@@ -52,7 +60,7 @@ def to_gherkin_step(event):
         if shadow_selector:
             selector = escape_gherkin_string(shadow_selector)
             return (f'\tAnd I scroll until I can see the element with shadow selector "{selector}"\n'
-                    f'\tAnd I click on tag with shadow selector "{selector}"')
+                    f'\tAnd I click on tag with shadow selector "{selector}"{at}')
 
         # Scrolled into view (centered, clear of sticky headers) and then
         # clicked by the same xpath: one locator per click, so the step can
@@ -62,7 +70,7 @@ def to_gherkin_step(event):
         if xpath:
             target = escape_gherkin_string(xpath)
             return (f'\tAnd I scroll until I can see the element with xpath "{target}"\n'
-                    f'\tAnd I click on tag with xpath "{target}"')
+                    f'\tAnd I click on tag with xpath "{target}"{at}')
         # No usable target at all (a malformed event, or getXPath() couldn't
         # resolve one) - nothing to replay, so skip the step instead of
         # crashing on escape_gherkin_string(None) the way this used to.
