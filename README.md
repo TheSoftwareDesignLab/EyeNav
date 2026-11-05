@@ -118,8 +118,9 @@ Locators are built in `extension/locator.js` to survive the page being loaded ag
 
 - A click on something inside a link or button (a `<span>`, an `<img>`, an icon) is recorded as a click on that link or button.
 - A click on a `<label>` is one step: the click the browser then passes on to its checkbox, radio or field is not recorded again (replaying both would tick and untick a checkbox).
-- Click steps target, in order of priority: `href`, `id`, then an XPath. The `href` and `id` are only used if the replay's own lookup (the first `a[href="…"]`, or `#id`) lands on that element.
-- The XPath is the first of these that matches only that element on the page: a test id (`data-testid`, `data-test`, `data-cy`, …), the element's `id`, `name`, `aria-label`, `placeholder`, `title`, `alt`, a link's `href`, a link's or button's visible text; then a short path from the nearest ancestor that has a test id or `id`; and only as a last resort the absolute path from `/html`.
+- A click is recorded with one locator, which the replay both scrolls to and clicks: an XPath, or a CSS selector for a click inside a shadow root (below).
+- The XPath is the first of these that matches no other visible element on the page: a test id (`data-testid`, `data-test`, `data-cy`, …), the element's `id`, `name`, `aria-label`, `placeholder`, `title`, `alt`, a link's `href`, a link's or button's visible text; then a short path from the nearest ancestor that has a test id or `id`; and only as a last resort the absolute path from `/html`.
+- Copies of an element that the page keeps hidden do not count, such as the phone-only version of a link that many sites repeat. The replay acts on the first visible match of the XPath.
 - Ids that look generated at runtime (`:r1:`, `skip-button:2`, `ember1234`, `edit-submit--2`, hashes) are never used.
 - A click inside an open shadow root (cookie banners such as Usercentrics, web components) is recorded with a CSS selector, which the replay looks up through every shadow root (WebdriverIO's `>>>`): the element's own test id, `id`, `name`, `aria-label`, … or, when it has none (the text of a banner), the nearest ancestor that has one followed by the positions down to the element, such as `div[data-testid="uc-message-container"] > div:nth-child(1) > p:nth-child(1)`. Only if nothing up to the shadow host has one is the click recorded on the host.
 
@@ -129,7 +130,7 @@ Every click is preceded by a step that scrolls the element into view.
 
 | Interaction | Step in the `.feature` |
 |---|---|
-| Click | `I scroll until I can see the element with xpath "…"`, then `I click on tag with href/id/xpath "…"` |
+| Click | `I scroll until I can see the element with xpath "…"`, then `I click on tag with xpath "…"`, with the same XPath |
 | Click inside a shadow root | `I scroll until I can see the element with shadow selector "…"`, then `I click on tag with shadow selector "…"` |
 | Text typed into a field, or into a `contenteditable` region (read when focus leaves it, or before a click elsewhere while the field keeps focus, as when picking a search suggestion) | `I type "…" into field with xpath "…"` |
 | Enter pressed in a single-line text field | `I hit enter`, after the field's text |
@@ -188,6 +189,16 @@ node --test testing/unit/*.test.js
 ```
 
 `locator.test.js` checks the click locators on real pages in the Chromium of the clean recording environment, so it needs `npm install` in `environment/` and `testing/`; without them it is skipped.
+
+### Comparing two versions of the click locators
+
+`testing/evaluation/compare-locators.js` measures on real pages how a change to `extension/locator.js` changes what gets recorded: the version at a git revision (`--before`, `HEAD` by default) against the one in the working tree. For every visible clickable element of each page it records a click with both versions and checks that the replay's lookup finds that same element, now and after simulated changes to the page: an item added before it, a block added above it, an extra wrapper, its text edited, a hidden copy of it, a visible copy of it. It needs `npm install` in `environment/`. From the repository root:
+
+```bash
+node testing/evaluation/compare-locators.js --out comparison.json https://example.com/ https://example.org/
+```
+
+It only checks whether each lookup lands on the right element. Waits, navigation and a real site changing over time are not part of it.
 
 ## Platform notes
 
