@@ -122,6 +122,7 @@ Back/forward use Chrome's own shortcuts for each OS: <kbd>Cmd</kbd>+<kbd>[</kbd>
 Locators are built in `extension/locator.js` to survive the page being loaded again: widgets injecting elements, lists rendering in another order, ids generated at runtime.
 
 - A click on something inside a link or button (a `<span>`, an `<img>`, an icon) is recorded as a click on that link or button.
+- A click on a link drawn on an image (an image map's `<area>`) is recorded as that link, by its `title`, `alt` or `href`. The browser gives an `<area>` no box of its own, so the replay works out the part of the image it covers and clicks in the middle of it.
 - A click on a `<label>` is one step: the click the browser then passes on to its checkbox, radio or field is not recorded again (replaying both would tick and untick a checkbox).
 - A click is recorded with one locator, which the replay both scrolls to and clicks: an XPath, or a CSS selector for a click inside a shadow root (below).
 - The XPath is the first of these that matches no other visible element on the page: a test id (`data-testid`, `data-test`, `data-cy`, …), the element's `id`, `name`, `aria-label`, `placeholder`, `title`, `alt`, a link's `href`, a link's or button's visible text; then a short path from the nearest ancestor that has a test id or `id`; and only as a last resort the absolute path from `/html`.
@@ -141,6 +142,7 @@ Every click is preceded by a step that scrolls the element into view.
 | Text typed into a field, or into a `contenteditable` region (read when focus leaves it, or before a click elsewhere while the field keeps focus, as when picking a search suggestion)                                                                                                                     | `I type "…" into field with xpath "…"`                                                                                                                                                                          |
 | Enter pressed in a single-line text field                                                                                                                                                                                                                                                                   | `I hit enter`, after the field's text                                                                                                                                                                             |
 | The browser's Back or Forward, however it is asked for (toolbar buttons, trackpad swipe, mouse side buttons, keyboard shortcuts, the Back button's list) and from any page, a PDF included; one step per page moved. A page's own "Back" button that calls `history.back()` is recorded only as its click | `I go back` / `I go forward`                                                                                                                                                                                    |
+| A tab a link opens (`target="_blank"`, `window.open`, Cmd+click), closing a tab, going back to an earlier tab. Tabs are numbered in the order they opened, among those still open; tab 1 is the one the session started in. A tab a link opens needs no step: the replay moves to it by itself, as when recording. Tabs that were already open before Play, or opened by hand, are not followed, and closing the last tab is not recorded | `I close tab N` / `I switch to tab N` |
 | Option chosen in a `<select>`                                                                                                                                                                                                                                                                             | `I select "Option text" in the dropdown with xpath "…"`                                                                                                                                                          |
 | Window resize                                                                                                                                                                                                                                                                                               | `I set the viewport to WxH`                                                                                                                                                                                       |
 | Scroll of the page, or of one scrollable element                                                                                                                                                                                                                                                            | `I scroll the page to X,Y` / `I scroll the element with xpath "…" to X,Y`                                                                                                                                      |
@@ -150,7 +152,7 @@ Voice commands that act through the browser are recorded once. In the mode that 
 
 Scrolls and resizes are reported once the gesture has settled (about 300-400 ms without a new event), so a long scroll is one step with its final position, and they are always written before the click or edit that follows them.
 
-What is not recorded: a click on the bare page background (on `<body>` itself, no element of it), since there is nothing to point the replay at; the browser's other controls (reload, the address bar, switching tabs); keys other than Enter (what was typed is read from the field); password fields; a `<select multiple>` (its change event only carries the final selection); a browser zoom (it is not a window resize); the scrolling a text field does while you type; a drop of a file from the desktop; drags driven by mouse events instead of the HTML5 drag API (many sortable-list libraries); and `contenteditable` regions inside an iframe.
+What is not recorded: a click on the bare page background (on `<body>` itself, no element of it), since there is nothing to point the replay at; the browser's other controls (reload, the address bar); keys other than Enter (what was typed is read from the field); password fields; a `<select multiple>` (its change event only carries the final selection); a browser zoom (it is not a window resize); the scrolling a text field does while you type; a drop of a file from the desktop; drags driven by mouse events instead of the HTML5 drag API (many sortable-list libraries); and `contenteditable` regions inside an iframe.
 
 Voice commands `scroll down` / `scroll up` replay as a scroll of 400 px, since only the direction is recorded.
 
@@ -162,9 +164,19 @@ From `testing/`:
 npm install
 ```
 
-`npm install` also applies the EyeNav patches in `patches/` to `kraken-node` and to `devtools` (WebdriverIO's DevTools driver). Web replay runs in the clean environment's browser, so it also needs `npm install` in `environment/` (see [Recording in a clean environment](#recording-in-a-clean-environment)). Copy recorded scenarios into `features/` (`./copy.sh` on macOS, or copy `backend/test_sessions/*.feature` by hand on Windows). Mobile replay additionally needs Appium, the Android SDK and the APK details in `testing/mobile.json`.
+`npm install` also applies the EyeNav patches in `patches/` to `kraken-node` and to `devtools` (WebdriverIO's DevTools driver). Web replay runs in the clean environment's browser, so it also needs `npm install` in `environment/` (see [Recording in a clean environment](#recording-in-a-clean-environment)). Mobile replay additionally needs Appium, the Android SDK and the APK details in `testing/mobile.json`.
 
-Then run every `.feature` directly inside `features/` (subfolders are not run):
+To replay one recording straight from `backend/test_sessions/` (or `EYENAV_DATA_DIR`'s `test_sessions/`), without copying it anywhere:
+
+```bash
+npm run replay                                   # the newest recording
+npm run replay -- test_session_<date>.feature    # a given one
+npm run replay -- test_session_<date>.feature --times 3
+```
+
+Each run says how many steps passed, or which step failed and why, and keeps Kraken's report in `reports/`. It runs only that recording, whatever is in `features/`.
+
+To run several at once instead, copy them into `features/` (`./copy.sh` on macOS, or copy `backend/test_sessions/*.feature` by hand on Windows) and run every `.feature` directly inside it (subfolders are not run):
 
 ```bash
 npx kraken-node run

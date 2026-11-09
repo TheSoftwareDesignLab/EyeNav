@@ -6,6 +6,7 @@
     "patch-package": "^8.0.1"
   },
   "scripts": {
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "replay": "node replay.js"
   }
 }
