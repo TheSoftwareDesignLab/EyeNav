@@ -257,6 +257,73 @@ test('a click in a shadow root recorded where it landed is replayed there too', 
     assert.deepEqual(plain(log.find(entry => entry[0] === 'click')[1]), { x: 120, y: -40 });
 });
 
+/**
+ * A page whose xpath finds an image map's <area>: the browser gives it no box
+ * (0x0) and no point to click, so the steps work out where it is from its
+ * image (areaBoxInPage, which runs in the page and is answered here with `box`).
+ */
+function fakeAreaDriver(log, box) {
+    const area = {
+        selector: '//area[@title="Uniandes Inicio"]',
+        getTagName: async () => 'area',
+        getSize: async () => ({ width: 0, height: 0 }),
+        getCSSProperty: async (name) => ({ property: name, value: 'visible' }),
+        click: async () => { log.push(['element.click']); },
+        scrollIntoView: async () => { log.push(['element.scrollIntoView']); },
+    };
+    return {
+        $$: async () => [area],
+        waitUntil: async (condition, options) => {
+            for (let attempt = 0; attempt < 50; attempt++) if (await condition()) return true;
+            throw new Error(options.timeoutMsg);
+        },
+        execute: async (fn, ...args) => (fn.name === 'areaBoxInPage' ? box : fn(...args)),
+        performActions: async (actions) => { log.push(['performActions', actions]); },
+        releaseActions: async () => { log.push(['releaseActions']); },
+    };
+}
+
+test('a link drawn on an image (an image map <area>) is clicked in the middle of what it covers', async () => {
+    // As sistemas.uniandes.edu.co's "Uniandes Inicio": the left part of a banner image.
+    const log = [];
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = fakeAreaDriver(log, { left: 128, top: 0, width: 196, height: 92 });
+    await steps['I click on tag with xpath {string}'].call({ driver }, '//area[@title="Uniandes Inicio"]');
+
+    const [, [pointer]] = log.find(([name]) => name === 'performActions');
+    assert.deepEqual(plain(pointer.actions[0]), { type: 'pointerMove', duration: 0, x: 226, y: 46 });
+    assert.ok(!names(log).includes('element.click'), 'the area itself has no point to click');
+});
+
+test('an <area> recorded with an offset from its empty box is still clicked in its middle', async () => {
+    const log = [];
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = fakeAreaDriver(log, { left: 128, top: 0, width: 196, height: 92 });
+    await steps['I click on tag with xpath {string} at {int},{int} from its center'].call({ driver }, '//area[@title="Uniandes Inicio"]', 268, 48);
+
+    const [, [pointer]] = log.find(([name]) => name === 'performActions');
+    assert.deepEqual([pointer.actions[0].x, pointer.actions[0].y], [226, 46]);
+});
+
+test('the scroll step brings an <area> to the middle of the window, by its image', async () => {
+    const log = [];
+    const { steps, page } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = fakeAreaDriver(log, { left: 128, top: 1500, width: 196, height: 92 });
+    await steps['I scroll until I can see the element with xpath {string}'].call({ driver }, '//area[@title="Uniandes Inicio"]');
+
+    assert.equal(page.calls[0][0], 'window.scrollBy');
+    assert.equal(page.calls[0][1].top, 1546 - 703 / 2);
+    assert.ok(!names(log).includes('element.scrollIntoView'));
+});
+
+test('an <area> whose image is not visible is waited for, then fails clearly', async () => {
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    await assert.rejects(
+        steps['I click on tag with xpath {string}'].call({ driver: fakeAreaDriver([], null) }, '//area[@title="Uniandes Inicio"]'),
+        /1 element\(s\) found for xpath \/\/area\[@title="Uniandes Inicio"\], but none visible/,
+    );
+});
+
 test('the scroll step centers the element (not top-aligned under a sticky header)', async () => {
     const log = [];
     const steps = loadSteps();
@@ -387,6 +454,49 @@ test('if the screen cannot fit the window, the page size is emulated at the scre
 
     assert.deepEqual(plain(win.sent.at(-1)),
         ['Emulation.setDeviceMetricsOverride', { width: 1280, height: 703, deviceScaleFactor: 2, mobile: false }]);
+});
+
+/** A driver with `count` tabs open, the replay in tab `current`, closing and switching like DevTools. */
+function fakeTabs(count, current) {
+    const log = [];
+    let handles = Array.from({ length: count }, (_, i) => `tab-${i + 1}`);
+    let currentHandle = handles[current - 1];
+    const driver = {
+        getWindowHandles: async () => [...handles],
+        getWindowHandle: async () => currentHandle,
+        switchToWindow: async (handle) => { log.push(['switch', handle]); currentHandle = handle; },
+        // DevTools' closeWindow moves to the last tab left.
+        closeWindow: async () => { log.push(['close', currentHandle]); handles = handles.filter(h => h !== currentHandle); currentHandle = handles.at(-1); },
+        getPuppeteer: async () => ({ pages: async () => handles.map(handle => ({ handle })) }),
+    };
+    const world = { driver, followed: null, selectPage(page) { this.followed = page.handle; } };
+    return { log, world, current: () => currentHandle };
+}
+
+test('the switch step moves the replay, and the navigation steps with it, to that tab', async () => {
+    const tabs = fakeTabs(2, 2);
+    await loadSteps()['I switch to tab {int}'].call(tabs.world, 1);
+    assert.deepEqual(tabs.log, [['switch', 'tab-1']]);
+    assert.equal(tabs.world.followed, 'tab-1');
+});
+
+test('closing the tab the replay is in goes on in the first tab left, as the recording assumes', async () => {
+    const tabs = fakeTabs(3, 3);
+    await loadSteps()['I close tab {int}'].call(tabs.world, 3);
+    assert.equal(tabs.current(), 'tab-1');
+    assert.equal(tabs.world.followed, 'tab-1');
+});
+
+test('closing another tab leaves the replay in the tab it was in', async () => {
+    const tabs = fakeTabs(3, 2);
+    await loadSteps()['I close tab {int}'].call(tabs.world, 3);
+    assert.deepEqual(tabs.log, [['switch', 'tab-3'], ['close', 'tab-3'], ['switch', 'tab-2']]);
+    assert.equal(tabs.world.followed, 'tab-2');
+});
+
+test('a tab that is not open fails with a clear message', async () => {
+    const tabs = fakeTabs(2, 1);
+    await assert.rejects(loadSteps()['I switch to tab {int}'].call(tabs.world, 3), /There is no tab 3: 2 tabs are open/);
 });
 
 test('the back and forward steps wait for the browser to move before pausing', async () => {

@@ -103,6 +103,21 @@ test('a click on the text inside a link is recorded on the link, by its href', {
     assert.deepEqual([click.offsetX, click.offsetY], [null, null]);
 });
 
+test('a click on a link drawn on an image (an image map <area>) is recorded as that link, with no offset', { skip }, async () => {
+    // As on sistemas.uniandes.edu.co: the university's logo is the left part of a banner image.
+    await open(`<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" usemap="#map_banner" width="1024" height="91" style="display: block">
+        <map name="map_banner">
+            <area shape="rect" coords="0,0,196,92" href="https://www.uniandes.edu.co" title="Uniandes Inicio">
+            <area shape="rect" coords="700,0,1024,92" href="https://sistemas.uniandes.edu.co" title="Sistemas">
+        </map>`);
+    await page.mouse.click(140, 40);
+    const recorded = await page.evaluate(() => window.recorded);
+
+    assert.equal(recorded.tagName, 'area');
+    assert.equal(recorded.xpath, '//area[@title="Uniandes Inicio"]');
+    assert.deepEqual([recorded.offsetX, recorded.offsetY], [null, null]);
+});
+
 test('a click on something that is not a control records where it landed, from its center', { skip }, async () => {
     // Like a home page banner: clicked on its own area, with a link at its center.
     await open(`<section id="banner" style="position: relative; width: 800px; height: 400px">

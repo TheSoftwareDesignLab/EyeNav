@@ -31,7 +31,7 @@ const MAX_LOCATOR_VALUE_LENGTH = 80;
  * down to the span.
  */
 const CLICKABLE_SELECTOR = [
-    'a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
+    'a[href]', 'area[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
     '[role="button"]', '[role="link"]', '[role="menuitem"]', '[role="tab"]',
     '[role="checkbox"]', '[role="radio"]', '[role="switch"]', '[role="option"]',
 ].join(', ');
@@ -213,8 +213,9 @@ function locatorAttributes(element, { identifyingOnly = false } = {}) {
     add('id', stableIdOf(element));
     if (identifyingOnly) return pairs;
     DESCRIPTIVE_ATTRIBUTES.forEach(attribute => add(attribute, element.getAttribute(attribute)));
+    // A link's target - also an image map's <area>, a link drawn on an image.
     const href = element.getAttribute('href');
-    if (tagOf(element) === 'a' && !/^javascript:/i.test(href || '')) add('href', href);
+    if (['a', 'area'].includes(tagOf(element)) && !/^javascript:/i.test(href || '')) add('href', href);
     return pairs;
 }
 

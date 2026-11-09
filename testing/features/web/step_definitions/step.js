@@ -27,6 +27,85 @@ async function isRendered(element) {
     }
 }
 
+/**
+ * Where an <area> of an image map is on screen. It has no box of its own -
+ * the browser reports 0x0 for it, and no point to click - but covers part of
+ * its image: the shape its coords draw from the image's top left corner (a
+ * rectangle, circle or polygon; "default" is the whole image). Null when its
+ * image isn't visible. Runs in the page.
+ * @param {HTMLAreaElement} area
+ */
+function areaBoxInPage(area) {
+    const map = area.closest('map');
+    const name = map && (map.name || map.id);
+    const image = name ? document.querySelector(`img[usemap="#${CSS.escape(name)}"]`) : null;
+    if (!image) return null;
+    const box = image.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0) || getComputedStyle(image).visibility !== 'visible') return null;
+    const n = (area.getAttribute('coords') || '').split(',').map(Number).filter(Number.isFinite);
+    const shape = (area.getAttribute('shape') || 'rect').toLowerCase();
+    let [left, top, right, bottom] = [0, 0, box.width, box.height];
+    if (shape.startsWith('circ') && n.length >= 3) {
+        [left, top, right, bottom] = [n[0] - n[2], n[1] - n[2], n[0] + n[2], n[1] + n[2]];
+    } else if (shape.startsWith('poly') && n.length >= 6) {
+        const xs = n.filter((_, i) => i % 2 === 0);
+        const ys = n.filter((_, i) => i % 2 === 1);
+        [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    } else if (shape.startsWith('rect') && n.length >= 4) {
+        [left, top, right, bottom] = [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];
+    }
+    return { left: box.left + left, top: box.top + top, width: right - left, height: bottom - top };
+}
+
+/** Whether `element` is an <area> of an image map (see areaBoxInPage). */
+async function isArea(element) {
+    try {
+        return (await element.getTagName()).toLowerCase() === 'area';
+    } catch (error) {
+        return false;
+    }
+}
+
+/** An <area>'s box, if its image is visible and the shape covers something. */
+async function visibleAreaBox(driver, element) {
+    if (!(await isArea(element))) return null;
+    const box = await driver.execute(areaBoxInPage, element);
+    return box && box.width > 0 && box.height > 0 ? box : null;
+}
+
+/** Scrolls the page so the middle of `box` (window coordinates) is in the middle of the window. */
+async function centerOnScreen(driver, box) {
+    await driver.execute((x, y) => {
+        window.scrollBy({ left: x - innerWidth / 2, top: y - innerHeight / 2, behavior: 'instant' });
+    }, box.left + box.width / 2, box.top + box.height / 2);
+}
+
+/**
+ * Clicks an <area> in the middle of the part of its image it covers, with a
+ * real mouse click there, which the browser hands to the area. Its own
+ * element can't be clicked: WebdriverIO finds no point on it.
+ */
+async function clickArea(driver, element) {
+    let box = await visibleAreaBox(driver, element);
+    const onScreen = await driver.execute((b) => b.left + b.width / 2 >= 0 && b.top + b.height / 2 >= 0
+        && b.left + b.width / 2 < innerWidth && b.top + b.height / 2 < innerHeight, box);
+    if (!onScreen) {
+        await centerOnScreen(driver, box);
+        box = await visibleAreaBox(driver, element);
+    }
+    await driver.performActions([{
+        type: 'pointer',
+        id: 'mouse',
+        parameters: { pointerType: 'mouse' },
+        actions: [
+            { type: 'pointerMove', duration: 0, x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pointerUp', button: 0 },
+        ],
+    }]);
+    return driver.releaseActions();
+}
+
 const XPATH_WAIT_TIMED_OUT = 'xpath wait timed out';
 
 /**
@@ -47,7 +126,7 @@ async function resolveXpathElement(driver, xpath) {
             const elements = await driver.$$(xpath);
             matched = elements.length;
             for (const element of elements) {
-                if (await isRendered(element)) {
+                if (await isRendered(element) || await visibleAreaBox(driver, element)) {
                     found = element;
                     return true;
                 }
@@ -112,6 +191,7 @@ Given('I click on tag with id {string}', async function (id) {
 
 Given('I click on tag with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
+    if (await isArea(element)) return await clickArea(this.driver, element);
     return await element.click();
 });
 
@@ -151,6 +231,9 @@ async function clickAtOffset(driver, element, x, y) {
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
     const element = await resolveXpathElement(this.driver, xpath);
+    // An <area> recorded before areas counted as links got an offset from
+    // the empty box the browser reports for it, which is no offset at all.
+    if (await isArea(element)) return await clickArea(this.driver, element);
     return await clickAtOffset(this.driver, element, x, y);
 });
 
@@ -163,6 +246,8 @@ Given('I click on tag with xpath {string} at {int},{int} from its center', async
  */
 Given('I scroll until I can see the element with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, xpath);
+    const areaBox = await visibleAreaBox(this.driver, element);
+    if (areaBox) return await centerOnScreen(this.driver, areaBox);
     // Centered, not wdio's default (aligned to the top edge): a sticky or
     // fixed header would sit on top of a target scrolled to the top, and the
     // click that follows would be intercepted by it.
@@ -292,6 +377,50 @@ Given('I go back', async function () {
 Given('I go forward', async function () {
     await this.driver.forward();
     return await this.driver.pause(1000);
+});
+
+/**
+ * The handle of tab `number` (1 = the tab the replay started in), counting
+ * the tabs still open in the order they opened: how the recording numbers
+ * them (background.js), and the order the driver lists its windows in.
+ * @param {WebdriverIO.Browser} driver
+ * @param {number} number
+ */
+async function tabHandle(driver, number) {
+    const handles = await driver.getWindowHandles();
+    if (!(number >= 1 && number <= handles.length)) {
+        throw new Error(`There is no tab ${number}: ${handles.length} ${handles.length === 1 ? 'tab is' : 'tabs are'} open`);
+    }
+    return handles[number - 1];
+}
+
+/** Tells hooks.js which tab the replay is in now, so navigation steps act on it too. */
+async function followTab(world, handle) {
+    if (!world.selectPage) return;
+    const index = (await world.driver.getWindowHandles()).indexOf(handle);
+    const pages = await (await world.driver.getPuppeteer()).pages();
+    if (pages[index]) world.selectPage(pages[index]);
+}
+
+// Recorded when what comes next happened in another tab than the one the
+// replay would be acting on (a tab a link opens becomes that one by itself).
+Given('I switch to tab {int}', async function (number) {
+    const handle = await tabHandle(this.driver, number);
+    await this.driver.switchToWindow(handle);
+    return await followTab(this, handle);
+});
+
+// The replay then goes on in the tab it was in, or in the first tab left if
+// it closed that one - the tab the recording assumes (background.js).
+Given('I close tab {int}', async function (number) {
+    const closing = await tabHandle(this.driver, number);
+    const current = await this.driver.getWindowHandle();
+    await this.driver.switchToWindow(closing);
+    await this.driver.closeWindow();
+    const left = await this.driver.getWindowHandles();
+    const next = closing !== current && left.includes(current) ? current : left[0];
+    await this.driver.switchToWindow(next);
+    return await followTab(this, next);
 });
 
 Given('I hit enter', async function () {

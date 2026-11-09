@@ -129,6 +129,13 @@ class FeatureWriterTests(unittest.TestCase):
     def test_click_without_any_target_is_skipped(self):
         self.assertIsNone(feature_writer.to_gherkin_step(click_event()))
 
+    def test_tab_switches_and_closes_become_their_steps(self):
+        tab = lambda **data: event_model.build_event("browser", "tab", data)
+        self.assertEqual(feature_writer.to_gherkin_step(tab(action="switch", tab=1)), "\tAnd I switch to tab 1")
+        self.assertEqual(feature_writer.to_gherkin_step(tab(action="close", tab=2)), "\tAnd I close tab 2")
+        for bad in ({"action": "open", "tab": 2}, {"action": "close", "tab": "2"}, {"action": "close", "tab": True}, {"action": "switch"}):
+            self.assertIsNone(feature_writer.to_gherkin_step(tab(**bad)), bad)
+
     def test_resize_reuses_the_viewport_step_text(self):
         event = event_model.build_event("browser", "resize", {"width": 1024, "height": 768})
         self.assertEqual(feature_writer.to_gherkin_step(event), "\tAnd I set the viewport to 1024x768")
@@ -246,6 +253,25 @@ class RouteTests(RecordingTestCase):
         clicks = [line.strip() for line in read(session.test_file).splitlines() if "I click on tag" in line]
         self.assertEqual(clicks, ['And I click on tag with xpath "//section" at -320,85 from its center']
                          + ['And I click on tag with xpath "//div"'] * 4)
+
+    def test_tab_steps_are_recorded_and_bad_ones_refused(self):
+        self.start()
+        session = session_manager._active_session
+        self.assertEqual(self.client.post("/tab-info", json={"action": "close", "tab": 2}).status_code, 200)
+        self.assertEqual(self.client.post("/tab-info", json={"action": "switch", "tab": 1}).status_code, 200)
+        for bad in ({"action": "open", "tab": 1}, {"action": "close", "tab": 0}, {"action": "close", "tab": "2"},
+                    {"action": "close", "tab": True}, {"action": "close", "tab": 1001}, {"action": "close"}):
+            self.assertEqual(self.client.post("/tab-info", json=bad).status_code, 400, bad)
+        self.client.post("/stop")
+        steps = [line.strip() for line in read(session.test_file).splitlines() if "tab " in line]
+        self.assertEqual(steps, ["And I close tab 2", "And I switch to tab 1"])
+
+    def test_tab_steps_are_recorded_in_eye_voice_mode_too(self):
+        # No voice command switches or closes a tab, so there is nothing to record twice.
+        with patch.object(session_manager, "get_active_capture_mode", return_value="eye_voice"), \
+                patch.object(event_bus, "publish") as publish:
+            self.client.post("/tab-info", json={"action": "close", "tab": 2})
+            publish.assert_called_once()
 
     def test_a_click_inside_a_shadow_root_is_recorded_by_its_shadow_selector(self):
         self.start()

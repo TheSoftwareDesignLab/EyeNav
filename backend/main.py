@@ -331,6 +331,33 @@ def history_info():
     return jsonify({"status": "History information received"}), 200
 
 
+# More tabs than this in one recording is not a real session.
+MAX_TAB_NUMBER = 1000
+
+
+@app.route('/tab-info', methods=['POST'])
+def tab_info():
+    data, error = _json_object_or_400()
+    if error:
+        return error
+
+    # A switch to another tab, or a tab closing, as background.js follows the
+    # session's tabs: tab 1 is the one it started in, then the others in the
+    # order they opened. Recorded in every mode: no voice command does either.
+    action = _as_str(data.get('action'))
+    tab = data.get('tab')
+    if action not in ("switch", "close"):
+        return jsonify({"status": "action must be switch or close"}), 400
+    if isinstance(tab, bool) or not isinstance(tab, int) or not 1 <= tab <= MAX_TAB_NUMBER:
+        return jsonify({"status": f"tab must be a whole number from 1 to {MAX_TAB_NUMBER}"}), 400
+
+    error = _publish_browser_event("tab", {"action": action, "tab": tab})
+    if error:
+        return error
+
+    return jsonify({"status": "Tab information received"}), 200
+
+
 @app.route('/viewport-info', methods=['POST'])
 def viewport_info():
     data, error = _json_object_or_400()

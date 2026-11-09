@@ -313,6 +313,10 @@ function initEyeNavPanel(captureMode, knownStatus) {
                             throw new Error(data.status || 'Failed to start session');
                         }
                         setAlert(strings['sessionStarted'] || 'Session started');
+                        // The tab the recording starts in, which background.js
+                        // numbers tab 1 to follow the session's tabs.
+                        chrome.runtime.sendMessage({ type: EYENAV_MESSAGE_TYPES.SESSION_STARTED, tabId: activeTab.id })
+                            .catch(() => {});
                         setStoppableState();
                         // Any /status request still in flight was sent before
                         // this session existed: its (idle) answer is stale.

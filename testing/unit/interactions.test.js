@@ -402,6 +402,80 @@ test('which way the tab went is still known after Chrome restarts the background
     assert.deepEqual(after.historyReports(), ['back']);
 });
 
+// ---------------------------------------------------------------- tabs
+
+// Lets background.js finish the tab updates it queued.
+const settled = async () => { for (let i = 0; i < 30; i++) await flush(); };
+
+test('a tab a link opened, then closed, is one "close" step: the replay is back in the first tab', async () => {
+    // As on bingofopre.uniandes.edu.co: "Comprar aquí" opens /checkout in a new tab.
+    const background = loadBackground();
+    background.startSession(1);
+    await background.reportFrom(1);              // the click on the link
+    await background.openTab(1, 2);              // its new tab, which the replay moves to by itself
+    background.activateTab(2);
+    await background.reportFrom(2, '/scroll-info');
+    background.closeTab(2);
+    background.activateTab(1);                   // Chrome brings the first tab back
+    await settled();
+    await background.reportFrom(1);              // the next click, in the first tab
+
+    assert.deepEqual(background.steps(), ['/tag-info', '/scroll-info', 'close 2', '/tag-info']);
+});
+
+test('a tab opened in the background (Cmd+click) is followed by a switch back when the first tab is used', async () => {
+    const background = loadBackground();
+    background.startSession(1);
+    await background.openTab(1, 2);
+    await background.reportFrom(1);
+    assert.deepEqual(background.steps(), ['switch 1', '/tag-info']);
+});
+
+test('going back to an earlier tab is a switch, numbered by the order the tabs opened in', async () => {
+    const background = loadBackground();
+    background.startSession(1);
+    await background.openTab(1, 7);
+    await background.openTab(7, 9);
+    background.activateTab(7);
+    await settled();
+    background.closeTab(1);
+    await settled();
+    await background.reportFrom(9);
+    // Tab 7 was the second to open; once tab 1 closed, 9 is the second left.
+    assert.deepEqual(background.steps(), ['switch 2', 'close 1', 'switch 2', '/tag-info']);
+});
+
+test('closing the last tab is not recorded, and tabs outside the session are ignored', async () => {
+    const background = loadBackground();
+    background.startSession(1);
+    background.activateTab(5);                   // a tab that was open before Play
+    await background.reportFrom(5);
+    background.closeTab(5);
+    background.closeTab(1);
+    await settled();
+    assert.deepEqual(background.steps(), ['/tag-info']);
+});
+
+test('the session\'s tabs are still known after Chrome restarts the background worker', async () => {
+    const before = loadBackground();
+    before.startSession(1);
+    await before.openTab(1, 2);
+    await settled();
+    const after = loadBackground({ storage: before.storage });
+    after.closeTab(2);
+    await settled();
+    assert.deepEqual(after.steps(), ['close 2']);
+});
+
+test('tab steps are only sent while a session is recording', async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.startSession(1);
+    await background.openTab(1, 2);
+    background.closeTab(2);
+    await settled();
+    assert.deepEqual(background.steps(), []);
+});
+
 test('history moves are only sent while a session is recording', async () => {
     const background = loadBackground({ sessionActive: false });
     for (const url of ['/inicio', '/documento.pdf']) await background.navigate(url);

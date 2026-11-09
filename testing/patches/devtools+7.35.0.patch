@@ -1,8 +1,32 @@
 diff --git a/node_modules/devtools/build/devtoolsdriver.js b/node_modules/devtools/build/devtoolsdriver.js
-index beb6cc1..086c8d5 100644
+index beb6cc1..933cf8a 100644
 --- a/node_modules/devtools/build/devtoolsdriver.js
 +++ b/node_modules/devtools/build/devtoolsdriver.js
-@@ -232,7 +232,12 @@ class DevToolsDriver {
+@@ -48,14 +48,23 @@ class DevToolsDriver {
+     }
+     async _targetDestroyedHandler(target) {
+         const page = await target.page();
++        // EyeNav patch: only move to another tab when the one being acted on
++        // went away. Any target ending - an ad's iframe, a worker - used to
++        // send every later command to the first tab, so a replay that had
++        // followed a link into a new tab jumped back out of it.
++        let wasCurrent = false;
+         for (const [pageId, p] of this.windows.entries()) {
+             if (page !== p) {
+                 continue;
+             }
+             log.trace(`Target destroyed, removing window handle ${pageId}`);
+             this.windows.delete(pageId);
++            wasCurrent = pageId === this.currentWindowHandle;
+             break;
+         }
++        if (!wasCurrent) {
++            return;
++        }
+         const pageIds = [...this.windows.keys()];
+         this.currentFrame = this.windows.get(pageIds[0]);
+         this.currentWindowHandle = pageIds[0];
+@@ -232,7 +241,12 @@ class DevToolsDriver {
               * if we have an execution context, also check for the ready state
               */
              const readyState = await executionContext.evaluate('document.readyState');

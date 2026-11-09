@@ -48,7 +48,7 @@ function isSessionActive() {
     });
 }
 
-function relayReportToBackend(message, sendResponse) {
+function relayReportToBackend(message, sender, sendResponse) {
   if (!REPORT_ENDPOINTS.has(message.endpoint)) {
     sendResponse({ success: false, error: `Endpoint not allowed: ${message.endpoint}` });
     return;
@@ -62,7 +62,11 @@ function relayReportToBackend(message, sendResponse) {
         sendResponse({ success: true, ok: true, data: { status: 'No session is recording' } });
         return;
       }
-      return postReport(message, sendResponse);
+      // Anything a page reports happened in its tab: if the replay would be
+      // in another one by then, the switch is recorded first.
+      const tabId = sender && sender.tab ? sender.tab.id : undefined;
+      return (tabId === undefined ? Promise.resolve() : actingIn(tabId))
+        .then(() => postReport(message, sendResponse));
     })
     .catch((error) => sendResponse({ success: false, error: String(error && error.message || error) }));
 }
@@ -86,9 +90,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (sender.tab) pageMovedAt.set(sender.tab.id, Date.now());
     return false;
   }
+  if (message && message.type === EYENAV_MESSAGE_TYPES.SESSION_STARTED) {
+    if (typeof message.tabId === 'number') startSessionTabs(message.tabId);
+    return false;
+  }
   if (!message || message.type !== EYENAV_MESSAGE_TYPES.REPORT) return false;
 
-  relayReportToBackend(message, sendResponse);
+  relayReportToBackend(message, sender, sendResponse);
   return true; // keep the message channel open for the async sendResponse above
 });
 
@@ -179,6 +187,7 @@ async function recordHistoryNavigation(details) {
   pageMovedAt.delete(details.tabId);
   if (movedByPage) return;
 
+  await actingIn(details.tabId);
   const direction = moved < 0 ? 'back' : 'forward';
   for (let step = 0; step < Math.abs(moved); step++) {
     await reportToBackend('/history-info', { direction });
@@ -200,8 +209,96 @@ chrome.webNavigation.onCommitted.addListener(handleHistoryNavigation);
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryNavigation);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryNavigation);
 
+// ------------------------------------------------------------------ tabs
+//
+// A recording can go through more than one tab: a link that opens one
+// (target="_blank", window.open), closing it, going back to an earlier one.
+// The replay follows a tab a link opens by itself - it acts on the newest
+// tab, as WebdriverIO's DevTools driver does (testing/features/web/support/
+// hooks.js) - so only what it can't know is recorded: a tab closing, and a
+// switch to another tab whenever what happens next is somewhere the replay
+// wouldn't be. Tabs are numbered in the order they opened, among those still
+// open, which is also the order the replay's browser lists them in. Only the
+// tab the session started in and the tabs opened from those count: the
+// replay has no other (one that was already open, one opened by hand).
+
+const SESSION_TABS_KEY = 'eyenav-session-tabs';
+
+/** The session's tab updates, one at a time in the order they happened. */
+let sessionTabsQueue = Promise.resolve();
+
+function queueSessionTabs(task) {
+  sessionTabsQueue = sessionTabsQueue
+    .then(task)
+    .catch((error) => console.error('EyeNav: could not follow the tabs:', error));
+  return sessionTabsQueue;
+}
+
+/** A new session's tabs: the one it started in, which the replay starts in too. */
+function startSessionTabs(tabId) {
+  return queueSessionTabs(() => chrome.storage.session.set({ [SESSION_TABS_KEY]: { open: [tabId], current: tabId } }));
+}
+
+/**
+ * Applies `update` to the session's tabs - { open: tab ids in the order they
+ * opened, current: the tab the replay would be acting on } - and saves them.
+ * Nothing happens before a session has started.
+ */
+function updateSessionTabs(update) {
+  return queueSessionTabs(async () => {
+    const stored = await chrome.storage.session.get(SESSION_TABS_KEY);
+    const tabs = stored[SESSION_TABS_KEY];
+    if (!tabs) return;
+    await update(tabs);
+    await chrome.storage.session.set({ [SESSION_TABS_KEY]: tabs });
+  });
+}
+
+/** A tab a session tab opened is one too, and the replay moves to it by itself. */
+function tabOpened({ sourceTabId, tabId }) {
+  return updateSessionTabs((tabs) => {
+    if (!tabs.open.includes(sourceTabId) || tabs.open.includes(tabId)) return;
+    tabs.open.push(tabId);
+    tabs.current = tabId;
+  });
+}
+
+/**
+ * Records a session tab closing, unless it was the last one: after it there
+ * is nothing left to replay. The replay then goes on in the tab it was in,
+ * or in the first tab left if it closed that one ("I close tab" in step.js).
+ */
+function tabClosed(tabId) {
+  return updateSessionTabs(async (tabs) => {
+    const index = tabs.open.indexOf(tabId);
+    if (index < 0) return;
+    tabs.open.splice(index, 1);
+    if (!tabs.open.length) return;
+    await reportToBackend('/tab-info', { action: 'close', tab: index + 1 });
+    if (tabs.current === tabId) tabs.current = tabs.open[0];
+  });
+}
+
+/**
+ * Before what happened in `tabId` is recorded: a switch to that tab, if the
+ * replay would be acting on another one by then.
+ */
+function actingIn(tabId) {
+  return updateSessionTabs(async (tabs) => {
+    if (tabs.current === tabId || !tabs.open.includes(tabId)) return;
+    await reportToBackend('/tab-info', { action: 'switch', tab: tabs.open.indexOf(tabId) + 1 });
+    tabs.current = tabId;
+  });
+}
+
+chrome.webNavigation.onCreatedNavigationTarget.addListener(tabOpened);
+
+// Brought to the front, even if nothing is done in it until a voice command.
+chrome.tabs.onActivated.addListener(({ tabId }) => { actingIn(tabId); });
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabQueues.delete(tabId);
   pageMovedAt.delete(tabId);
   chrome.storage.session.remove(TAB_HISTORY_KEY + tabId);
+  tabClosed(tabId);
 });

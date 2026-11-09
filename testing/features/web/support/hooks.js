@@ -53,11 +53,12 @@ async function settleNewTabs(anyTab, config) {
 
 /**
  * Follows the tab the driver acts on, by the same rule WebdriverIO's DevTools
- * driver follows it (devtools/build/devtoolsdriver.js): a tab that opens
- * becomes the current one, and when any target goes away the first tab left
- * does. Without this, going back, going forward or opening a page after a
- * link opened a new tab acted on the first tab.
- * @returns {Promise<() => import('puppeteer-core').Page>} the current tab
+ * driver follows it (devtools/build/devtoolsdriver.js, as patched): a tab
+ * that opens becomes the current one, and when the current one closes, the
+ * first tab left does. The tab steps (step.js) say when they switch.
+ * Without this, going back, going forward or opening a page after a link
+ * opened a new tab acted on the first tab.
+ * @returns {Promise<{current: () => import('puppeteer-core').Page, select: (page) => void}>}
  */
 async function followTabs(browser) {
     let [current] = await browser.pages();
@@ -65,11 +66,12 @@ async function followTabs(browser) {
         const page = await target.page();
         if (page) current = page;
     });
-    browser.on('targetdestroyed', async () => {
+    browser.on('targetdestroyed', async (target) => {
+        if (target.type() !== 'page' || !current.isClosed()) return;
         const [first] = await browser.pages();
         if (first) current = first;
     });
-    return () => current;
+    return { current: () => current, select: (page) => { current = page; } };
 }
 
 // Replays in the same browser, language, timezone and color scheme the clean
@@ -83,7 +85,9 @@ Before(async function() {
     const [firstTab] = await browser.pages();
     await applyPageSettings(firstTab, config);
     await settleNewTabs(firstTab, config);
-    this.currentPage = await followTabs(browser);
+    const tabs = await followTabs(browser);
+    this.currentPage = tabs.current;
+    this.selectPage = tabs.select;
 
     // Kraken's "I navigate to page" (driver.url) and the back/forward steps
     // otherwise wait for every resource of the page to finish loading - ads,

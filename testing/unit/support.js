@@ -124,6 +124,7 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
     const requests = [];
     let messageListener = null;
     const navigationListeners = [];
+    const tabListeners = { created: null, activated: [], removed: [] };
     let now = 0;
 
     const sandbox = {
@@ -131,9 +132,15 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
         chrome: {
             sidePanel: { setPanelBehavior: () => Promise.resolve() },
             runtime: { onMessage: { addListener(fn) { messageListener = fn; } } },
-            webNavigation: Object.fromEntries(['onCommitted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated']
-                .map(name => [name, { addListener(fn) { navigationListeners.push(fn); } }])),
-            tabs: { onRemoved: { addListener() {} } },
+            webNavigation: {
+                ...Object.fromEntries(['onCommitted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated']
+                    .map(name => [name, { addListener(fn) { navigationListeners.push(fn); } }])),
+                onCreatedNavigationTarget: { addListener(fn) { tabListeners.created = fn; } },
+            },
+            tabs: {
+                onActivated: { addListener(fn) { tabListeners.activated.push(fn); } },
+                onRemoved: { addListener(fn) { tabListeners.removed.push(fn); } },
+            },
             storage: {
                 session: {
                     get: async (key) => (key in storage ? { [key]: JSON.parse(storage[key]) } : {}),
@@ -171,6 +178,21 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
         }),
         /** The history moves POSTed to the backend, in order. */
         historyReports: () => requests.filter(r => r.url.endsWith('/history-info')).map(r => r.body.direction),
+        /** Play pressed with `tabId` in front: the popup tells background.js. */
+        startSession: (tabId) => messageListener({ type: 'EYENAV_SESSION_STARTED', tabId }, {}, () => {}),
+        /** A link (target="_blank", or opened with Cmd+click) in `sourceTabId` opening `tabId`. */
+        openTab: (sourceTabId, tabId) => tabListeners.created({ sourceTabId, sourceFrameId: 0, tabId, url: 'https://example.com/' }),
+        /** The user bringing `tabId` to the front. */
+        activateTab: (tabId) => tabListeners.activated.forEach(fn => fn({ tabId, windowId: 1 })),
+        /** The user closing `tabId`. */
+        closeTab: (tabId) => tabListeners.removed.forEach(fn => fn(tabId, { windowId: 1, isWindowClosing: false })),
+        /** Something the page in `tabId` reports, like a click. */
+        reportFrom: (tabId, endpoint = '/tag-info') => new Promise((resolve) => {
+            messageListener({ type: 'EYENAV_REPORT', endpoint, data: {} }, { tab: { id: tabId } }, resolve);
+        }),
+        /** What reached the backend, in order: tab steps as "switch 1" / "close 2", the rest by endpoint. */
+        steps: () => requests.filter(r => r.method === 'POST')
+            .map(r => (r.url.endsWith('/tab-info') ? `${r.body.action} ${r.body.tab}` : r.url.replace(/^.*\/\/[^/]+/, ''))),
     };
 }
 

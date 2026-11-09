@@ -93,6 +93,14 @@ def to_gherkin_step(event):
     if event.type == "back":
         return '\tAnd I go back'
 
+    if event.type == "tab":
+        # Numbered as background.js follows the session's tabs; a tab a link
+        # opens needs no step, the replay moves to it by itself.
+        action, tab = data.get("action"), data.get("tab")
+        if action not in ("switch", "close") or not isinstance(tab, int) or isinstance(tab, bool):
+            return None
+        return f'\tAnd I switch to tab {tab}' if action == "switch" else f'\tAnd I close tab {tab}'
+
     if event.type == "forward":
         return '\tAnd I go forward'
 
