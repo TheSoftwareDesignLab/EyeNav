@@ -232,9 +232,9 @@ Given('I type {string} into field with xpath {string}', async function (text, xp
  * @param {WebdriverIO.Browser} driver
  * @param {number} width
  * @param {number} height
+ * @param {import('puppeteer-core').Page} page the tab the driver acts on
  */
-async function setPageSize(driver, width, height) {
-    const [page] = await (await driver.getPuppeteer()).pages();
+async function setPageSize(driver, width, height, page) {
     const session = await page.target().createCDPSession();
     await session.send('Emulation.clearDeviceMetricsOverride');
     const { windowId } = await session.send('Browser.getWindowForTarget');
@@ -252,8 +252,18 @@ async function setPageSize(driver, width, height) {
     await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
 }
 
+/**
+ * The tab the driver acts on, as hooks.js follows it into new tabs; the
+ * first tab when nothing follows them.
+ */
+async function currentPage(world) {
+    if (world.currentPage) return world.currentPage();
+    const [page] = await (await world.driver.getPuppeteer()).pages();
+    return page;
+}
+
 Given('I set the viewport to {int}x{int}', async function (width, height) {
-    return await setPageSize(this.driver, width, height);
+    return await setPageSize(this.driver, width, height, await currentPage(this));
 });
 
 // A voice "scroll" is recorded as a direction only (pyautogui's 10 wheel clicks),

@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const {
-    EXTENSION_ID, parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, isEyeNavWorker,
+    EXTENSION_ID, CLEAN_ENVIRONMENT_FLAG, parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, isEyeNavWorker,
 } = require('./launch');
 
 const EXTENSION_LOAD_TIMEOUT_MS = 10000;
@@ -23,15 +23,17 @@ const NAVIGATION_TIMEOUT_MS = 60000;
 /**
  * Waits for EyeNav's background service worker. A different id means the
  * extension loaded with another key, and the backend would refuse it.
+ * @returns {Promise<import('playwright').Worker>}
  */
 async function waitForEyeNav(context) {
     const isEyeNav = (worker) => isEyeNavWorker(worker.url());
-    if (context.serviceWorkers().some(isEyeNav)) return;
+    const loaded = context.serviceWorkers().find(isEyeNav);
+    if (loaded) return loaded;
     try {
-        await context.waitForEvent('serviceworker', { predicate: isEyeNav, timeout: EXTENSION_LOAD_TIMEOUT_MS });
+        return await context.waitForEvent('serviceworker', { predicate: isEyeNav, timeout: EXTENSION_LOAD_TIMEOUT_MS });
     } catch {
-        const loaded = context.serviceWorkers().map((worker) => worker.url()).join(', ') || 'none';
-        throw new Error(`EyeNav (id ${EXTENSION_ID}) did not load. Service workers found: ${loaded}`);
+        const found = context.serviceWorkers().map((worker) => worker.url()).join(', ') || 'none';
+        throw new Error(`EyeNav (id ${EXTENSION_ID}) did not load. Service workers found: ${found}`);
     }
 }
 
@@ -72,13 +74,16 @@ async function main() {
     let context;
     try {
         context = await chromium.launchPersistentContext(profileDir, buildLaunchOptions(config));
-        await waitForEyeNav(context);
+        const eyeNav = await waitForEyeNav(context);
+        // So EyeNav's popup and side panel say to close this window after Stop:
+        // closing it is what ends a clean recording and deletes its profile.
+        await eyeNav.evaluate((flag) => chrome.storage.session.set({ [flag]: true }), CLEAN_ENVIRONMENT_FLAG);
 
         const page = context.pages()[0] || await context.newPage();
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS });
 
         console.log(`Clean environment ready: ${await browserVersion(page)}, empty profile, only EyeNav loaded`);
-        console.log(`Window ${config.window.width}x${config.window.height}, locale ${config.locale}, timezone ${config.timezone}`);
+        console.log(`Window ${config.window.width}x${config.window.height}, locale ${config.locale}, timezone ${config.timezone}, ${config.colorScheme} color scheme`);
         console.log(`Opened ${url}`);
         console.log('');
         console.log('1. Open EyeNav from the Extensions (puzzle piece) icon, choose a mode and press Play.');

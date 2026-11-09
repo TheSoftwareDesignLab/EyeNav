@@ -334,6 +334,22 @@ function initEyeNavPanel(captureMode, knownStatus) {
     }
 
     /**
+     * In the clean recording environment (environment/record.js), the test
+     * is saved once the session stops, and closing the window is what ends
+     * the recording and deletes its profile - so after Stop, say that.
+     */
+    function remindToCloseCleanEnvironment() {
+        if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session) return;
+        chrome.storage.session.get(EYENAV_CLEAN_ENVIRONMENT_FLAG)
+            .then((stored) => {
+                if (stored && stored[EYENAV_CLEAN_ENVIRONMENT_FLAG]) {
+                    setAlert(strings['sessionStoppedCloseWindow'] || 'Test saved. Close this window to finish.');
+                }
+            })
+            .catch(() => {});
+    }
+
+    /**
      * Stop the orchestrated session
      */
     function stopSession() {
@@ -344,6 +360,7 @@ function initEyeNavPanel(captureMode, knownStatus) {
                     throw new Error(data.status || 'Failed to stop session');
                 }
                 setAlert(strings['sessionStopped'] || 'Session stopped');
+                remindToCloseCleanEnvironment();
                 setStartableState();
                 statusRequestSeq++;
                 lastStatusKey = statusKey({ sessionActive: false });

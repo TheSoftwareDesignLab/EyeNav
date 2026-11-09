@@ -31,5 +31,6 @@
     "sessionStarted": "Sesión iniciada",
     "failedToStart": "Error al iniciar sesión",
     "sessionStopped": "Sesión detenida",
+    "sessionStoppedCloseWindow": "Prueba guardada. Cierra esta ventana para terminar.",
     "failedToStop": "Error al detener la sesión"
 }

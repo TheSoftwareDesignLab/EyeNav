@@ -12,7 +12,8 @@
  *    version in package.json, so every recording uses the same build;
  *  - a brand-new, empty profile per run (record.js deletes it afterwards);
  *  - no extension other than EyeNav;
- *  - the window size, language and timezone from environment.json.
+ *  - the window size, language, timezone and color scheme from
+ *    environment.json, and the same fixed accessibility preferences.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,6 +29,20 @@ const EXTENSION_ID = process.env.EYENAV_EXTENSION_ID || 'ineabieboinnonmihnblhng
 const BACKEND_STATUS_URL = 'http://127.0.0.1:5001/status';
 
 const CONFIG_PATH = path.join(__dirname, 'environment.json');
+
+// What a page is told about the user's display preferences besides its color
+// scheme (environment.json), fixed to what Playwright gives the recording
+// browser when it isn't told otherwise. Without them, the replay would follow
+// whatever the computer is set to - "reduce motion", forced colors, high
+// contrast - and pages can lay themselves out differently for each.
+const FIXED_MEDIA = { reducedMotion: 'no-preference', forcedColors: 'none', contrast: 'no-preference' };
+
+const COLOR_SCHEMES = ['light', 'dark'];
+
+// Set by record.js in the recording browser's extension storage, so the
+// popup and side panel can tell the user to close the window after Stop.
+// The same name is in extension/shared/config.js.
+const CLEAN_ENVIRONMENT_FLAG = 'eyenavCleanEnvironment';
 
 const USAGE = 'Usage: npm run record -- <url>   (for example: npm run record -- https://example.com)';
 
@@ -63,13 +78,14 @@ function isPositiveInteger(value) {
  */
 function loadEnvironmentConfig(file = CONFIG_PATH) {
     const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const { window: size, locale, timezone } = config || {};
+    const { window: size, locale, timezone, colorScheme = 'light' } = config || {};
     if (!size || !isPositiveInteger(size.width) || !isPositiveInteger(size.height)) {
         throw new Error(`${file}: "window" needs a positive integer "width" and "height"`);
     }
     if (typeof locale !== 'string' || !locale) throw new Error(`${file}: "locale" must be a language tag such as "en-US" or "es-CO"`);
     if (typeof timezone !== 'string' || !timezone) throw new Error(`${file}: "timezone" must be an IANA name such as "UTC" or "America/Bogota"`);
-    return { window: { width: size.width, height: size.height }, locale, timezone };
+    if (!COLOR_SCHEMES.includes(colorScheme)) throw new Error(`${file}: "colorScheme" must be "light" or "dark"`);
+    return { window: { width: size.width, height: size.height }, locale, timezone, colorScheme };
 }
 
 /**
@@ -89,6 +105,8 @@ function buildLaunchOptions(config, extensionDir = EXTENSION_DIR) {
         viewport: null,
         locale: config.locale,
         timezoneId: config.timezone,
+        colorScheme: config.colorScheme,
+        ...FIXED_MEDIA,
         // record.js closes the browser itself, so the profile can be deleted after it.
         handleSIGINT: false,
         handleSIGTERM: false,
@@ -125,7 +143,9 @@ function chromiumExecutablePath() {
 
 /**
  * WebdriverIO capabilities for Kraken's replay: this same Chromium, opened
- * the way Playwright opens it to record - without --enable-automation, which
+ * the way Playwright opens it to record - in the environment's language
+ * (--lang, which every tab starts with, before pageSettingsCommands reach
+ * it), without --enable-automation, which
  * Kraken's launcher adds by default, and with --disable-infobars. Otherwise
  * the replay window has two bars the recording window doesn't ("controlled
  * by automated test software", "Chrome for Testing"), over 100 px taller,
@@ -136,21 +156,25 @@ function chromiumExecutablePath() {
  * state it was left. Kraken still starts the browser with a new, empty
  * profile and no extensions.
  */
-function replayCapabilities() {
+function replayCapabilities(config) {
     return {
         'goog:chromeOptions': {
             binary: chromiumExecutablePath(),
-            args: ['--disable-infobars', '--enable-blink-features=AutomationControlled', '--disable-back-forward-cache'],
+            args: [
+                `--lang=${config.locale}`,
+                '--disable-infobars', '--enable-blink-features=AutomationControlled', '--disable-back-forward-cache',
+            ],
         },
         'wdio:devtoolsOptions': { ignoreDefaultArgs: ['--enable-automation'] },
     };
 }
 
 /**
- * The language and timezone settings Playwright gives the recording browser
- * through buildLaunchOptions' locale and timezoneId, as the same DevTools
- * protocol commands Playwright sends - for the replay, which opens its
- * browser through WebdriverIO instead. An empty userAgent keeps the
+ * The settings Playwright gives every page of the recording browser through
+ * buildLaunchOptions - language, timezone, color scheme and the fixed display
+ * preferences - as the same DevTools protocol commands Playwright sends, for
+ * the replay, which opens its browser through WebdriverIO instead and has to
+ * send them to each tab itself (hooks.js). An empty userAgent keeps the
  * browser's own, and its client hints with it.
  * @param {ReturnType<typeof loadEnvironmentConfig>} config
  * @returns {Array<[string, Object]>} [method, params] pairs
@@ -160,6 +184,15 @@ function pageSettingsCommands(config) {
         ['Emulation.setLocaleOverride', { locale: config.locale }],
         ['Emulation.setTimezoneOverride', { timezoneId: config.timezone }],
         ['Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: config.locale }],
+        ['Emulation.setEmulatedMedia', {
+            media: '',
+            features: [
+                { name: 'prefers-color-scheme', value: config.colorScheme },
+                { name: 'prefers-reduced-motion', value: FIXED_MEDIA.reducedMotion },
+                { name: 'forced-colors', value: FIXED_MEDIA.forcedColors },
+                { name: 'prefers-contrast', value: FIXED_MEDIA.contrast },
+            ],
+        }],
     ];
 }
 
@@ -195,6 +228,7 @@ module.exports = {
     EXTENSION_ID,
     BACKEND_STATUS_URL,
     CONFIG_PATH,
+    CLEAN_ENVIRONMENT_FLAG,
     parseTargetUrl,
     loadEnvironmentConfig,
     buildLaunchOptions,

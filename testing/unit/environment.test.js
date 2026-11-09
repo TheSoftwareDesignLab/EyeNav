@@ -11,7 +11,7 @@ const path = require('node:path');
 const {
     EXTENSION_DIR, EXTENSION_ID, CONFIG_PATH,
     parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, isEyeNavWorker,
-    replayCapabilities, pageSettingsCommands,
+    replayCapabilities, pageSettingsCommands, CLEAN_ENVIRONMENT_FLAG,
 } = require('../../environment/launch');
 
 const repo = path.join(__dirname, '..', '..');
@@ -39,19 +39,24 @@ test("the repository's environment.json is valid", () => {
     const config = loadEnvironmentConfig(CONFIG_PATH);
     assert.ok(config.window.width > 0 && config.window.height > 0);
     assert.ok(config.locale && config.timezone);
+    assert.equal(config.colorScheme, 'light');
 });
 
 test('environment.json mistakes are reported, not ignored', () => {
-    const valid = { window: { width: 1280, height: 800 }, locale: 'es-CO', timezone: 'America/Bogota' };
+    const valid = { window: { width: 1280, height: 800 }, locale: 'es-CO', timezone: 'America/Bogota', colorScheme: 'dark' };
     assert.deepEqual(loadEnvironmentConfig(writeConfig(valid)), valid);
+    // An environment.json from before colorScheme existed gets Playwright's default.
+    const { colorScheme, ...older } = valid;
+    assert.equal(loadEnvironmentConfig(writeConfig(older)).colorScheme, 'light');
+    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, colorScheme: 'auto' })), /"colorScheme"/);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: '1280', height: 800 } })), /positive integer/);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 0, height: 800 } })), /positive integer/);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, locale: '' })), /"locale"/);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, timezone: undefined })), /"timezone"/);
 });
 
-test('the browser is bundled Chromium with only EyeNav, at the configured size and language', () => {
-    const config = { window: { width: 1366, height: 768 }, locale: 'en-US', timezone: 'UTC' };
+test('the browser is bundled Chromium with only EyeNav, at the configured size, language and appearance', () => {
+    const config = { window: { width: 1366, height: 768 }, locale: 'en-US', timezone: 'UTC', colorScheme: 'light' };
     const options = buildLaunchOptions(config);
 
     assert.equal(options.channel, 'chromium');
@@ -59,6 +64,10 @@ test('the browser is bundled Chromium with only EyeNav, at the configured size a
     assert.equal(options.viewport, null);
     assert.equal(options.locale, 'en-US');
     assert.equal(options.timezoneId, 'UTC');
+    assert.deepEqual(
+        [options.colorScheme, options.reducedMotion, options.forcedColors, options.contrast],
+        ['light', 'no-preference', 'none', 'no-preference'],
+    );
     assert.ok(options.args.includes(`--disable-extensions-except=${EXTENSION_DIR}`));
     assert.ok(options.args.includes(`--load-extension=${EXTENSION_DIR}`));
     assert.ok(options.args.includes('--window-size=1366,768'));
@@ -81,26 +90,44 @@ test('no clean browser opens while the backend is down or already recording', as
     assert.deepEqual(await checkBackend(fakeFetch({ sessionActive: false, captureMode: null })), { sessionActive: false, captureMode: null });
 });
 
-test('the replay gets the same language and timezone, as the commands Playwright sends', () => {
-    const commands = pageSettingsCommands({ window: { width: 1280, height: 800 }, locale: 'en-US', timezone: 'UTC' });
+test('the replay gets the same language, timezone and appearance, as the commands Playwright sends', () => {
+    const commands = pageSettingsCommands({ window: { width: 1280, height: 800 }, locale: 'en-US', timezone: 'UTC', colorScheme: 'dark' });
     assert.deepEqual(commands, [
         ['Emulation.setLocaleOverride', { locale: 'en-US' }],
         ['Emulation.setTimezoneOverride', { timezoneId: 'UTC' }],
         // An empty user agent keeps the browser's own, client hints included.
         ['Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: 'en-US' }],
+        // What the recording browser's colorScheme, reducedMotion, forcedColors and contrast options send.
+        ['Emulation.setEmulatedMedia', {
+            media: '',
+            features: [
+                { name: 'prefers-color-scheme', value: 'dark' },
+                { name: 'prefers-reduced-motion', value: 'no-preference' },
+                { name: 'forced-colors', value: 'none' },
+                { name: 'prefers-contrast', value: 'no-preference' },
+            ],
+        }],
     ]);
+});
+
+test('the clean environment flag has the same name in record.js and in the extension', () => {
+    const config = fs.readFileSync(path.join(repo, 'extension', 'shared', 'config.js'), 'utf8');
+    assert.equal(config.match(/EYENAV_CLEAN_ENVIRONMENT_FLAG = '([^']+)'/)[1], CLEAN_ENVIRONMENT_FLAG);
 });
 
 test('the replay browser is the installed Chromium, opened without the bars the recording browser lacks', () => {
     let capabilities;
     try {
-        capabilities = replayCapabilities();
+        capabilities = replayCapabilities({ locale: 'es-CO' });
     } catch (error) {
         assert.match(error.message, /npm install in environment\//);
         return;
     }
     assert.ok(fs.existsSync(capabilities['goog:chromeOptions'].binary), capabilities['goog:chromeOptions'].binary);
-    assert.deepEqual(capabilities['goog:chromeOptions'].args, ['--disable-infobars', '--enable-blink-features=AutomationControlled', '--disable-back-forward-cache']);
+    // Every tab starts in the environment's language, as in the recording browser.
+    assert.deepEqual(capabilities['goog:chromeOptions'].args, [
+        '--lang=es-CO', '--disable-infobars', '--enable-blink-features=AutomationControlled', '--disable-back-forward-cache',
+    ]);
     assert.deepEqual(capabilities['wdio:devtoolsOptions'].ignoreDefaultArgs, ['--enable-automation']);
 });
 

@@ -23,6 +23,10 @@
  */
 const EYENAV_BACKEND_URL = 'http://localhost:5001';
 const EYENAV_WEBSOCKET_URL = 'ws://localhost:5002/';
+// Set in extension storage by environment/record.js (CLEAN_ENVIRONMENT_FLAG
+// in environment/launch.js, same name) when EyeNav runs in the clean
+// recording environment, where closing the window is what ends a recording.
+const EYENAV_CLEAN_ENVIRONMENT_FLAG = 'eyenavCleanEnvironment';
 const EYENAV_MESSAGE_TYPES = {
     REPORT: 'EYENAV_REPORT',
     GET_VIEWPORT: 'EYENAV_GET_VIEWPORT',

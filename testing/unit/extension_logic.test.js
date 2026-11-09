@@ -365,6 +365,21 @@ test('the viewport step resizes the window so the page is exactly the recorded s
     assert.ok(!win.sent.some(([method]) => method === 'Emulation.setDeviceMetricsOverride'));
 });
 
+test('the viewport step acts on the tab the replay is in, not always the first one', async () => {
+    // hooks.js follows the driver into a tab a link opened (world.currentPage).
+    const { win, driver, globals } = fakeWindow();
+    const firstTab = [];
+    driver.getPuppeteer = async () => ({
+        pages: async () => [{ target: () => ({ createCDPSession: async () => ({ send: async (method) => { firstTab.push(method); return {}; } }) }) }],
+    });
+    const newTab = { target: () => ({ createCDPSession: async () => ({ send: (method, params) => (win.sent.push([method, params]), method === 'Browser.getWindowForTarget' ? { windowId: 7 } : {}) }) }) };
+    const { steps } = loadStepsWithPage(globals);
+    await steps['I set the viewport to {int}x{int}'].call({ driver, currentPage: () => newTab }, 1280, 703);
+
+    assert.deepEqual(firstTab, []);
+    assert.ok(win.sent.some(([method]) => method === 'Browser.getWindowForTarget'));
+});
+
 test('if the screen cannot fit the window, the page size is emulated at the screen\'s density', async () => {
     const { win, driver, globals } = fakeWindow({ maxHeight: 600 });
     const { steps } = loadStepsWithPage(globals);

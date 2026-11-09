@@ -31,5 +31,6 @@
     "sessionStarted": "Session started",
     "failedToStart": "Failed to start session",
     "sessionStopped": "Session stopped",
+    "sessionStoppedCloseWindow": "Test saved. Close this window to finish.",
     "failedToStop": "Failed to stop session"
 }

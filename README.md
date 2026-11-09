@@ -6,14 +6,14 @@ Supported on **macOS** and **Windows**.
 
 ## Requirements
 
-| | Version | Notes |
-|---|---|---|
-| Python | **3.10** | `tobii-research 2.1.0` only ships wheels for 3.10 |
-| Google Chrome | 114+ | Side panel API |
-| Node.js | 18+ | For the clean environment (recording and replay), the extension unit tests and Kraken replay |
-| Java JDK | 17 | Only for Kraken replay |
-| Tobii eye tracker | — | Optional: voice control and recording work without it |
-| Microphone | — | For voice commands |
+|                   | Version        | Notes                                                                                        |
+| ----------------- | -------------- | -------------------------------------------------------------------------------------------- |
+| Python            | **3.10** | `tobii-research 2.1.0` only ships wheels for 3.10                                          |
+| Google Chrome     | 114+           | Side panel API                                                                               |
+| Node.js           | 18+            | For the clean environment (recording and replay), the extension unit tests and Kraken replay |
+| Java JDK          | 17             | Only for Kraken replay                                                                       |
+| Tobii eye tracker | —             | Optional: voice control and recording work without it                                        |
+| Microphone        | —             | For voice commands                                                                           |
 
 ## Installation
 
@@ -29,6 +29,7 @@ cd EyeNav
 From `backend/`:
 
 **macOS**
+
 ```bash
 python3.10 -m venv venv
 source venv/bin/activate
@@ -36,6 +37,7 @@ pip install -r requirements.txt
 ```
 
 **Windows (PowerShell)**
+
 ```powershell
 py -3.10 -m venv venv
 venv\Scripts\Activate.ps1
@@ -51,11 +53,13 @@ The Vosk speech models (English and Spanish) download themselves to `~/.cache/vo
 `commands.json` at the repository root is the source of truth; copy it into the extension and the backend after editing it:
 
 **macOS**
+
 ```bash
 ./copy-commands.sh
 ```
 
 **Windows (PowerShell)**
+
 ```powershell
 Copy-Item commands.json extension\commands.json
 Copy-Item commands.json backend\commands.json
@@ -79,6 +83,7 @@ python backend/main.py
 It serves HTTP on `127.0.0.1:5001` and WebSocket on `localhost:5002`.
 
 **OS permissions (first run)**
+
 - macOS: *System Settings → Privacy & Security* — allow your terminal **Microphone** and **Accessibility** (the backend moves the cursor).
 - Windows: *Settings → Privacy & security → Microphone* — turn on **Let desktop apps access your microphone**.
 
@@ -104,9 +109,9 @@ Then, with the backend running, from `environment/`:
 npm run record -- https://example.com
 ```
 
-Open EyeNav from the Extensions (puzzle piece) icon in that window, choose a mode and press **Play**; press **Stop** when done and close the window (or press Ctrl+C in the terminal). The profile is deleted when the window closes, so every recording starts from the same state. The command refuses to start if the backend is not running or a session is already recording.
+Open EyeNav from the Extensions (puzzle piece) icon in that window, choose a mode and press **Play**; press **Stop** when done (EyeNav then says the test is saved and to close the window) and close the window (or press Ctrl+C in the terminal). The profile is deleted when the window closes, so every recording starts from the same state. The command refuses to start if the backend is not running or a session is already recording.
 
-Window size, language and timezone are set in `environment/environment.json`.
+Window size, language, timezone and color scheme (`"light"` or `"dark"`) are set in `environment/environment.json`. The other display preferences a page can read (reduced motion, forced colors, contrast) are fixed to Playwright's defaults, so they don't depend on how the computer is set either.
 
 ### Voice commands and the browser
 
@@ -129,17 +134,17 @@ Every click is preceded by a step that scrolls the element into view.
 
 ### What gets recorded from the page
 
-| Interaction | Step in the `.feature` |
-|---|---|
-| Click | `I scroll until I can see the element with xpath "…"`, then `I click on tag with xpath "…"`, with the same XPath. A click on something that is not a link, button or field ends in `at X,Y from its center` |
-| Click inside a shadow root | `I scroll until I can see the element with shadow selector "…"`, then `I click on tag with shadow selector "…"` |
-| Text typed into a field, or into a `contenteditable` region (read when focus leaves it, or before a click elsewhere while the field keeps focus, as when picking a search suggestion) | `I type "…" into field with xpath "…"` |
-| Enter pressed in a single-line text field | `I hit enter`, after the field's text |
-| The browser's Back or Forward, however it is asked for (toolbar buttons, trackpad swipe, mouse side buttons, keyboard shortcuts, the Back button's list) and from any page, a PDF included; one step per page moved. A page's own "Back" button that calls `history.back()` is recorded only as its click | `I go back` / `I go forward` |
-| Option chosen in a `<select>` | `I select "Option text" in the dropdown with xpath "…"` |
-| Window resize | `I set the viewport to WxH` |
-| Scroll of the page, or of one scrollable element | `I scroll the page to X,Y` / `I scroll the element with xpath "…" to X,Y` |
-| HTML5 drag-and-drop of one element onto another | `I drag the element with xpath "…" onto the element with xpath "…"` |
+| Interaction                                                                                                                                                                                                                                                                                                 | Step in the `.feature`                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Click                                                                                                                                                                                                                                                                                                       | `I scroll until I can see the element with xpath "…"`, then `I click on tag with xpath "…"`, with the same XPath. A click on something that is not a link, button or field ends in `at X,Y from its center` |
+| Click inside a shadow root                                                                                                                                                                                                                                                                                  | `I scroll until I can see the element with shadow selector "…"`, then `I click on tag with shadow selector "…"`                                                                                               |
+| Text typed into a field, or into a `contenteditable` region (read when focus leaves it, or before a click elsewhere while the field keeps focus, as when picking a search suggestion)                                                                                                                     | `I type "…" into field with xpath "…"`                                                                                                                                                                          |
+| Enter pressed in a single-line text field                                                                                                                                                                                                                                                                   | `I hit enter`, after the field's text                                                                                                                                                                             |
+| The browser's Back or Forward, however it is asked for (toolbar buttons, trackpad swipe, mouse side buttons, keyboard shortcuts, the Back button's list) and from any page, a PDF included; one step per page moved. A page's own "Back" button that calls `history.back()` is recorded only as its click | `I go back` / `I go forward`                                                                                                                                                                                    |
+| Option chosen in a `<select>`                                                                                                                                                                                                                                                                             | `I select "Option text" in the dropdown with xpath "…"`                                                                                                                                                          |
+| Window resize                                                                                                                                                                                                                                                                                               | `I set the viewport to WxH`                                                                                                                                                                                       |
+| Scroll of the page, or of one scrollable element                                                                                                                                                                                                                                                            | `I scroll the page to X,Y` / `I scroll the element with xpath "…" to X,Y`                                                                                                                                      |
+| HTML5 drag-and-drop of one element onto another                                                                                                                                                                                                                                                             | `I drag the element with xpath "…" onto the element with xpath "…"`                                                                                                                                             |
 
 Voice commands that act through the browser are recorded once. In the mode that combines voice with mouse and keyboard the page reports them too, and that report is not recorded again: the Enter or Back/Forward that follows `enter`, `back` or `forward` within 3 seconds, and the field text that matches the last dictation, whenever the field is left.
 
@@ -165,7 +170,7 @@ Then run every `.feature` directly inside `features/` (subfolders are not run):
 npx kraken-node run
 ```
 
-A recording and its replay see the same page: Kraken opens the same Chromium build the recording environment uses, with a new empty profile and no extensions, resizes its window so the page is exactly the recorded size (at the screen's own pixel density, as when recording), and applies the language and timezone from `environment/environment.json` the same way Playwright does when recording.
+A recording and its replay see the same page: Kraken opens the same Chromium build the recording environment uses, with a new empty profile and no extensions, resizes its window so the page is exactly the recorded size (at the screen's own pixel density, as when recording), and applies the language, timezone, color scheme and display preferences from `environment/environment.json` the same way Playwright does when recording. They reach every tab before it loads, including one a link opens, and the steps that follow (going back and forward too) act on that tab.
 
 Opening a page, going back and going forward, and every step after a click that loads another page, wait for the page's document to be ready (up to 25 s), not for every ad, video or analytics script to finish loading: on a slow site that took longer than a step is given, and a page that never finished loading also kept the browser from closing.
 
