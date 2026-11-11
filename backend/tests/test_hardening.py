@@ -3,9 +3,10 @@ Run from backend/:  venv/bin/python3 -m unittest discover -s tests -t .
 
 Regression tests for: only the extension may call the backend (CORS/CSRF/DNS
 rebinding/WebSocket origin), a Stop that arrives while a capturer is still
-starting up, and capturer crashes being reported on the session. voice_control
-and eye_tracking are imported against stub hardware modules, so no Vosk model,
-microphone or Tobii tracker is needed.
+starting up, capturer crashes being reported on the session, and the gaze never
+taking the cursor onto a corner of the screen. voice_control and eye_tracking
+are imported against stub hardware modules, so no Vosk model, microphone or
+Tobii tracker is needed.
 """
 import base64
 import contextlib
@@ -289,6 +290,68 @@ class StopDuringStartupTests(RecordingTestCase):
             self.assertIsNone(eye_tracking.global_gaze_data)
             self.assertEqual(len(eye_tracking.gaze_buffer), 0)
             self.assertTrue(eye_tracking.is_tracking)
+
+
+def gaze_at(x, y):
+    """Tobii's gaze data for a point of the display, as fractions of it (off it below 0 or above 1)."""
+    return {"left_gaze_point_on_display_area": (x, y)}
+
+
+class GazeCursorTests(unittest.TestCase):
+    """
+    pyautogui's fail-safe raises on any of the four corners of the screen
+    (FAILSAFE_POINTS): that is how the user stops it, by moving the mouse
+    there. A gaze off the screen must not put the cursor there instead, which
+    ended the eye tracking in the middle of a session. The stub screen is
+    100x100, so its corners are 0 and 99.
+    """
+
+    def test_a_gaze_off_the_screen_never_takes_the_cursor_to_a_corner(self):
+        with stub_hardware() as tobii:
+            tobii.find_all_eyetrackers = lambda: [MagicMock(serial_number="T1")]
+            import eye_tracking
+            moves = []
+            sys.modules["pyautogui"].moveTo.side_effect = lambda x, y: moves.append((x, y))
+
+            eye_tracking.prepare_eye_tracking()
+            eye_tracking.global_gaze_data = gaze_at(0.5, 0.5)
+            thread = threading.Thread(target=eye_tracking.track_gaze, args=(new_session(),), daemon=True)
+            thread.start()
+            self.assertTrue(wait_for(lambda: eye_tracking.previous_position is not None))
+            # Looking down and to the left, past both edges: at the keyboard.
+            eye_tracking.global_gaze_data = gaze_at(-0.4, 1.6)
+            reached_the_edge = wait_for(lambda: (1, 98) in moves)
+            eye_tracking.stop_eye_tracking()
+            thread.join(3)
+
+        self.assertTrue(reached_the_edge, moves)
+        self.assertTrue(all(1 <= x <= 98 and 1 <= y <= 98 for x, y in moves), moves)
+
+    def test_the_tracker_is_unsubscribed_even_when_the_tracking_fails(self):
+        class MovingGaze(dict):
+            """Looks at the middle of the screen, then towards its bottom right."""
+            reads = 0
+
+            def __bool__(self):
+                return True
+
+            def __getitem__(self, key):
+                self.reads += 1
+                return (0.5, 0.5) if self.reads <= 5 else (0.9, 0.9)
+
+        with stub_hardware() as tobii:
+            tracker = MagicMock(serial_number="T1")
+            tobii.find_all_eyetrackers = lambda: [tracker]
+            import eye_tracking
+            # The user taking the mouse to a corner to stop it.
+            sys.modules["pyautogui"].moveTo.side_effect = RuntimeError("PyAutoGUI fail-safe triggered")
+
+            eye_tracking.prepare_eye_tracking()
+            eye_tracking.global_gaze_data = MovingGaze()
+            with self.assertRaisesRegex(RuntimeError, "fail-safe"):
+                eye_tracking.track_gaze(new_session())
+
+        tracker.unsubscribe_from.assert_called_once()
 
 
 class CapturerCrashTests(RecordingTestCase):
