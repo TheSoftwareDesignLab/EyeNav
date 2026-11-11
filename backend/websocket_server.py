@@ -47,6 +47,7 @@ def websocket_server():
 
 
 def send_message_from_queue():
+    # get() waits for the next command, so each one is sent as soon as it is heard.
     while True:
         try:
             command = message_queue.get()
@@ -56,12 +57,13 @@ def send_message_from_queue():
 
         except Exception as e:
             print(f"INFO: Error sending message to WebSocket: {e}")
-        time.sleep(1)
 
 
 def start_websocket_server():
-    websocket_thread = threading.Thread(target=websocket_server)
+    # Daemon threads: both run for as long as the backend does, and must not
+    # keep it running once Ctrl+C has stopped the Flask server.
+    websocket_thread = threading.Thread(target=websocket_server, daemon=True)
     websocket_thread.start()
 
-    message_sending_thread = threading.Thread(target=send_message_from_queue)
+    message_sending_thread = threading.Thread(target=send_message_from_queue, daemon=True)
     message_sending_thread.start()
