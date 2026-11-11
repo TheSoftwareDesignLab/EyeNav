@@ -142,6 +142,100 @@ test("a click on a label is reported once, not again for the browser's own click
     assert.deepEqual(page.sent.map(message => message.data.tagName), ['label', 'input']);
 });
 
+// ------------------------------------------------------------ password fields
+//
+// What is typed into a password field must never reach the .feature, even
+// after a "show password" button turns it into a text field.
+
+const SECRET = 'correct-horse-battery';
+let inputCount = 0;
+
+/** An <input> whose type a script can change, as a "show password" button does. */
+function fakeInput(type, props = {}) {
+    const input = registerFakeElement({
+        nodeType: 1, tagName: 'INPUT', id: `input-${++inputCount}`, type, value: '', defaultValue: '',
+        parentNode: null, style: {},
+        getAttribute: (name) => (name === 'type' ? input.type : null),
+        hasAttribute: () => false,
+        addEventListener() {},
+        querySelectorAll: () => [],
+        ...props,
+    });
+    return input;
+}
+
+/** The MutationRecord for a script changing `input`'s type from `oldType`. */
+const typeChanged = (input, oldType) => ({ type: 'attributes', attributeName: 'type', oldValue: oldType, target: input });
+
+/** Commits `field` every way a field is recorded: its change, Enter in it, and a click elsewhere while it has the focus. */
+async function commitEveryWay(page, field) {
+    page.sandbox.__field = field;
+    page.run('handleInputCommit({ target: __field })');
+    page.run("handleKeyDown({ key: 'Enter', target: __field })");
+    page.document.activeElement = field;
+    page.click();
+    await flush();
+}
+
+function assertNothingTypedWasReported(page) {
+    assert.deepEqual(page.endpoints(), ['/tag-info']);   // only the click elsewhere
+    assert.equal(JSON.stringify(page.sent).includes(SECRET), false);
+}
+
+test('what is typed into a password field is not reported, however the field is left', async () => {
+    const field = fakeInput('password', { value: SECRET });
+    const page = loadContentScript({ pageInputs: [field] });
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('a password field that was on the page when it loaded stays excluded once shown as text', async () => {
+    const field = fakeInput('password', { value: SECRET });
+    const page = loadContentScript({ pageInputs: [field] });
+    field.type = 'text';
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('a password field the page rendered later stays excluded once shown as text', async () => {
+    const field = fakeInput('password', { value: SECRET });
+    const page = loadContentScript();
+    const form = { nodeType: 1, tagName: 'FORM', id: '', parentNode: null, getAttribute: () => null, hasAttribute: () => false,
+        querySelectorAll: (selector) => (selector === 'input' ? [field] : []) };
+    page.mutate([{ type: 'childList', addedNodes: [form] }]);
+    field.type = 'text';
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('a password field shown as text before the page reported it is still excluded, by its old type', async () => {
+    const field = fakeInput('text', { value: SECRET });
+    const page = loadContentScript();
+    page.mutate([{ type: 'childList', addedNodes: [field] }, typeChanged(field, 'password')]);
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('a text field turned into a password field stays excluded once shown as text again', async () => {
+    const field = fakeInput('text', { value: SECRET });
+    const page = loadContentScript({ pageInputs: [field] });
+    field.type = 'password';
+    page.mutate([typeChanged(field, 'text')]);
+    field.type = 'text';
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('a field whose type changes between kinds of text is still reported', async () => {
+    const field = fakeInput('search', { value: 'hola' });
+    const page = loadContentScript({ pageInputs: [field] });
+    field.type = 'text';
+    page.mutate([typeChanged(field, 'search')]);
+    await commitEveryWay(page, field);
+    assert.deepEqual(page.endpoints(), ['/input-info', '/key-info', '/tag-info']);
+    assert.equal(page.sent[0].data.text, 'hola');
+});
+
 // ------------------------------------------------------------- background.js
 
 

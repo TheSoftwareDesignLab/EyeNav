@@ -2,10 +2,14 @@
 Run from backend/:  venv/bin/python3 -m unittest discover -s tests -t .
 
 Covers the recording pipeline's contracts: how events become Gherkin steps,
-what the HTTP routes accept/return, and the session start/stop lifecycle.
+what the HTTP routes accept/return, the session start/stop lifecycle, and the
+recorded files being UTF-8 whatever the computer's language settings.
 No hardware is needed - capturers are replaced with fakes.
 """
+import json
 import os
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -20,7 +24,7 @@ import settings
 
 
 def read(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 
@@ -75,6 +79,67 @@ class RecordingsAreIsolatedTests(unittest.TestCase):
         self.assertTrue(os.path.basename(data_dir).startswith("eyenav-test-recordings-"))
         for folder in (settings.TEST_DIRECTORY, settings.EVENTS_DIRECTORY, settings.TRANSCRIPTION_DIR):
             self.assertEqual(os.path.dirname(os.path.realpath(folder)), data_dir)
+
+
+# Writes one session's three files in a separate Python whose default text
+# encoding is not UTF-8, as on Windows (cp1252), and prints where they are.
+# The capture hardware is not needed to write a transcription line.
+_WRITE_RECORDING_IN_ANOTHER_ENCODING = r"""
+import json, locale, sys
+from unittest.mock import MagicMock
+for name in ("vosk", "sounddevice", "pyautogui", "pyperclip"):
+    sys.modules[name] = MagicMock()
+encoding = locale.getpreferredencoding(False)
+if encoding.lower().replace("-", "") == "utf8":
+    print(json.dumps({"encoding": encoding}))
+    sys.exit()
+import event_model, interaction_logger, session_recorder, voice_control
+text = "Caf\u00e9 \u2615 a\u00f1o"
+session = session_recorder.create_session(text, "https://example.com/" + text, "es", "mouse_keyboard")
+event = event_model.build_event("browser", "input", {"text": text, "xpath": "//input"})
+interaction_logger.log_event(session, event)
+interaction_logger.log_step(session, event)
+voice_control._transcription_file = session.transcription_file
+voice_control.log_transcription(text)
+print(json.dumps({"encoding": encoding, "text": text,
+                  "files": [session.test_file, session.events_file, session.transcription_file]}))
+"""
+
+
+class RecordingEncodingTests(unittest.TestCase):
+    """
+    Kraken reads a .feature as UTF-8. Written in the computer's default
+    encoding instead, a page title or typed text with an emoji could not be
+    written at all, and an accented letter was replayed as something else.
+    """
+
+    def _write_recording_in_another_encoding(self):
+        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # A Latin-1 locale where there is one (macOS), else the C locale.
+        # Windows ignores both and keeps its own non-UTF-8 default.
+        for locale_name in ("en_US.ISO8859-1", "C"):
+            env = dict(os.environ, LC_ALL=locale_name, PYTHONUTF8="0",
+                       EYENAV_DATA_DIR=os.environ["EYENAV_DATA_DIR"])
+            child = subprocess.run([sys.executable, "-c", _WRITE_RECORDING_IN_ANOTHER_ENCODING],
+                                   cwd=backend_dir, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            result = json.loads(child.stdout.strip().splitlines()[-1])
+            if "files" in result:
+                return result
+        self.skipTest("no locale with a default encoding other than UTF-8 on this computer")
+
+    def test_the_recorded_files_are_utf8_whatever_the_default_encoding(self):
+        result = self._write_recording_in_another_encoding()
+        text = result["text"]
+        feature_file, events_file, transcription_file = result["files"]
+
+        feature = read(feature_file)
+        self.assertIn(f'"{text}"', feature)
+        self.assertIn(f'"https://example.com/{text}"', feature)
+        self.assertIn(f'And I type "{text}" into field', feature)
+        with open(events_file, encoding="utf-8") as f:
+            self.assertEqual(json.loads(f.readline())["data"]["text"], text)
+        self.assertIn(text, read(transcription_file))
 
 
 class EventModelTests(unittest.TestCase):

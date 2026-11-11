@@ -65,18 +65,28 @@ const fakeDocumentLookups = {
     querySelector: registeredById,
 };
 
-function loadContentScript({ relayResponse = { success: true, ok: true, data: {} } } = {}) {
+// pageInputs: the <input>s already on the page when content.js starts.
+function loadContentScript({ relayResponse = { success: true, ok: true, data: {} }, pageInputs = [] } = {}) {
     const clock = makeClock();
     const sent = [];
     const logs = { log: [], error: [] };
     let messageListener = null;
+    let observeMutations = null;
 
     const sandbox = {
         window: { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1, scrollX: 0, scrollY: 0, addEventListener() {} },
-        document: { body: { nodeType: 1, tagName: 'BODY' }, querySelectorAll: () => [], addEventListener() {}, ...fakeDocumentLookups },
+        document: {
+            body: { nodeType: 1, tagName: 'BODY' },
+            querySelectorAll: (selector) => (selector === 'input' ? pageInputs : []),
+            addEventListener() {},
+            ...fakeDocumentLookups,
+        },
         Node: { ELEMENT_NODE: 1 },
         XPathResult: { ORDERED_NODE_SNAPSHOT_TYPE: 7 },
-        MutationObserver: class { observe() {} },
+        MutationObserver: class {
+            constructor(callback) { observeMutations = callback; }
+            observe() {}
+        },
         chrome: {
             runtime: {
                 sendMessage(message, callback) {
@@ -104,6 +114,8 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
         clock, sent, logs, sandbox, window: sandbox.window, document: sandbox.document, run: call,
         click: () => call('handleClick({ target: __element })'),
         resize: () => call('handleResize()'),
+        /** Delivers DOM changes to content.js's MutationObserver, as one batch of MutationRecords. */
+        mutate: (records) => observeMutations(records.map(record => ({ addedNodes: [], ...record }))),
         endpoints: () => sent.map(message => message.endpoint),
         askViewport: () => {
             let response;

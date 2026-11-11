@@ -147,7 +147,7 @@ def create_session(page_name, page_url, language, capture_mode, viewport_width=N
     transcription_file = os.path.join(settings.TRANSCRIPTION_DIR, f"transcription_{session_id}.log")
     events_file = os.path.join(settings.EVENTS_DIRECTORY, f"events_{session_id}.jsonl")
 
-    with open(test_file, "w") as f:
+    with open(test_file, "w", encoding="utf-8") as f:
         f.write(_feature_header(page_name, page_url, viewport_width, viewport_height))
 
     return Session(

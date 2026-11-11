@@ -55,7 +55,7 @@ def log_step(session, event):
     """
     step = feature_writer.to_gherkin_step(event)
     if step and session.test_file:
-        with open(session.test_file, "a") as f:
+        with open(session.test_file, "a", encoding="utf-8") as f:
             f.write(f"{step}\n")
 
 
@@ -64,7 +64,7 @@ def log_event(session, event):
     Appends the full event, as JSON, to the session's detailed events file.
     """
     if session.events_file:
-        with open(session.events_file, "a") as f:
+        with open(session.events_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(event.to_dict()) + "\n")
 
 

@@ -79,17 +79,44 @@ function summarize(reportFile) {
     return { ok: false, text: `failed at step ${failedAt + 1} of ${steps.length}: ${(step.keyword || '').trim()} ${step.name}\n    ${error}` };
 }
 
+/**
+ * Moves a file or folder. The run folder is in the system's temporary folder,
+ * which can be on another disk than this project (a tmpfs /tmp on Linux,
+ * another drive on Windows), where a rename can't move anything (EXDEV): it is
+ * copied and then deleted instead.
+ */
+function moveSync(from, to, rename = fs.renameSync) {
+    try {
+        rename(from, to);
+    } catch (error) {
+        if (error.code !== 'EXDEV') throw error;
+        fs.cpSync(from, to, { recursive: true });
+        fs.rmSync(from, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Sets up a Kraken run folder with only `recording` in features/. The step
+ * definitions and the packages Cucumber insists on finding from the folder it
+ * runs in are linked, not copied: hooks.js finds environment/ relative to
+ * where it really is. Linked as junctions, which Windows allows without
+ * administrator rights or Developer Mode, unlike symbolic links (other systems
+ * ignore the type); Kraken's settings file is copied, since a junction can only
+ * point to a folder.
+ */
+function prepareRunDir(runDir, recording) {
+    fs.mkdirSync(path.join(runDir, 'features'));
+    fs.symlinkSync(path.join(TESTING_DIR, 'features', 'web'), path.join(runDir, 'features', 'web'), 'junction');
+    fs.symlinkSync(path.join(TESTING_DIR, 'node_modules'), path.join(runDir, 'node_modules'), 'junction');
+    fs.copyFileSync(path.join(TESTING_DIR, 'mobile.json'), path.join(runDir, 'mobile.json'));
+    fs.copyFileSync(recording, path.join(runDir, 'features', path.basename(recording)));
+}
+
 /** One Kraken run of `recording` in a folder of its own; its report is moved to reports/ here. */
 function runOnce(recording) {
     const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eyenav-replay-'));
     try {
-        fs.mkdirSync(path.join(runDir, 'features'));
-        // The step definitions, Kraken's settings, and the packages Cucumber
-        // insists on finding from the folder it runs in.
-        fs.symlinkSync(path.join(TESTING_DIR, 'features', 'web'), path.join(runDir, 'features', 'web'));
-        fs.symlinkSync(path.join(TESTING_DIR, 'mobile.json'), path.join(runDir, 'mobile.json'));
-        fs.symlinkSync(path.join(TESTING_DIR, 'node_modules'), path.join(runDir, 'node_modules'));
-        fs.copyFileSync(recording, path.join(runDir, 'features', path.basename(recording)));
+        prepareRunDir(runDir, recording);
 
         const result = spawnSync(process.execPath, [KRAKEN, 'run'], { cwd: runDir, encoding: 'utf8' });
         const reports = reportsIn(path.join(runDir, 'reports'));
@@ -98,7 +125,7 @@ function runOnce(recording) {
             fs.mkdirSync(path.join(TESTING_DIR, 'reports'), { recursive: true });
             for (const entry of fs.readdirSync(path.join(runDir, 'reports'))) {
                 kept = path.join(TESTING_DIR, 'reports', entry);
-                fs.renameSync(path.join(runDir, 'reports', entry), kept);
+                moveSync(path.join(runDir, 'reports', entry), kept);
             }
         }
         if (!reports.length) {
@@ -127,9 +154,13 @@ function main() {
     process.exitCode = passedRuns === options.times ? 0 : 1;
 }
 
-try {
-    main();
-} catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
+if (require.main === module) {
+    try {
+        main();
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
+    }
 }
+
+module.exports = { moveSync, prepareRunDir };

@@ -60,7 +60,7 @@ def log_transcription(text):
     @param text: text to log
     """
     filename = get_transcription_file()
-    with open(filename, "a") as f:
+    with open(filename, "a", encoding="utf-8") as f:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} - {text}\n")
 
 

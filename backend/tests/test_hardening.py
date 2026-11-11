@@ -46,7 +46,7 @@ class SecurityHelperTests(unittest.TestCase):
 
     def test_the_pinned_id_matches_the_manifest_key(self):
         manifest_path = os.path.join(os.path.dirname(__file__), "..", "..", "extension", "manifest.json")
-        with open(manifest_path) as f:
+        with open(manifest_path, encoding="utf-8") as f:
             key = base64.b64decode(json.load(f)["key"])
         derived = "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(key).hexdigest()[:32])
         self.assertEqual(derived, security.EXTENSION_ID)
@@ -130,7 +130,7 @@ class UntrustedCallerTests(RecordingTestCase):
         self.client.post("/input-info", json={"text": "A" * 10_000, "xpath": "/a"})
         wait_for(lambda: os.path.exists(session.events_file) and os.path.getsize(session.events_file) > 0)
         session_manager.stop_session()
-        with open(session.events_file) as f:
+        with open(session.events_file, encoding="utf-8") as f:
             event = json.loads(f.readline())
         self.assertEqual(len(event["data"]["text"]), main.MAX_FIELD_LENGTH)
 
