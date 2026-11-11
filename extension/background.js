@@ -28,24 +28,73 @@ const REPORT_ENDPOINTS = new Set([
   '/tag-info', '/input-info', '/key-info', '/history-info', '/viewport-info', '/select-info', '/scroll-info', '/drag-info',
 ]);
 
-// content.js runs on every page and reports every click and committed field,
-// whether or not a session is recording. Those are only sent once /status
-// says a session is active: otherwise they'd go to whatever process happens
-// to be listening on the backend's port, recording or not. A "yes" is
-// trusted for this long before /status is asked again; a "no" is never
-// cached, so the first interaction after Play is not dropped.
-const SESSION_ACTIVE_CACHE_MS = 2000;
-let sessionActiveUntil = 0;
+// Whether a session is recording, which decides whether anything is sent to
+// the backend at all. Play and Stop in the popup or side panel say so
+// (SESSION_STARTED, SESSION_STOPPED), and every page's content.js is told, so
+// it does nothing while nothing records. Kept in chrome.storage.session, which
+// outlives this worker being stopped between events, but not the browser or
+// the extension restarting: the state is then unknown, and the first thing
+// that needs it asks the backend, once - an extension reloaded in the middle
+// of a session goes on recording.
+const RECORDING_KEY = 'eyenav-recording';
 
-function isSessionActive() {
-  if (Date.now() < sessionActiveUntil) return Promise.resolve(true);
-  return fetch(`${EYENAV_BACKEND_URL}/status`)
+/** True or false once this worker knows; undefined until then. */
+let recording;
+
+/** The one lookup of an unknown state, shared by whatever needs it meanwhile. */
+let findingOutRecording = null;
+
+function isRecording() {
+  if (recording !== undefined) return Promise.resolve(recording);
+  if (!findingOutRecording) findingOutRecording = findOutRecording();
+  return findingOutRecording;
+}
+
+async function findOutRecording() {
+  const stored = (await chrome.storage.session.get(RECORDING_KEY))[RECORDING_KEY];
+  // A Play or Stop that came meanwhile is newer than anything looked up here.
+  if (recording === undefined && typeof stored === 'boolean') recording = stored;
+  if (recording !== undefined) return recording;
+
+  // A backend that doesn't answer has no session recording.
+  const active = await fetch(`${EYENAV_BACKEND_URL}/status`)
     .then((response) => (response.ok ? response.json() : null))
-    .then((status) => {
-      const active = Boolean(status && status.sessionActive);
-      sessionActiveUntil = active ? Date.now() + SESSION_ACTIVE_CACHE_MS : 0;
-      return active;
-    });
+    .then((status) => Boolean(status && status.sessionActive))
+    .catch(() => false);
+  if (recording === undefined) {
+    recording = active;
+    chrome.storage.session.set({ [RECORDING_KEY]: active });
+  }
+  return recording;
+}
+
+// How long after a Play the backend may still be starting its session (the
+// first start loads the voice and eye tracking modules). Until then a /status
+// answer that nothing records is not believed: it may have been asked before
+// the session existed, and believing it would stop the recording just begun.
+const PLAY_GRACE_MS = 15000;
+let playedAt = 0;
+
+/**
+ * What a popup or side panel just read from /status, as it does every 2 s:
+ * turns recording on or off when it says otherwise, without touching the
+ * session's tabs, which only a Play starts following.
+ */
+function followStatus(active) {
+  if (active === recording) return;
+  if (!active && Date.now() - playedAt < PLAY_GRACE_MS) return;
+  setRecording(active);
+}
+
+/** Play or Stop: remembered, and told to every page. */
+function setRecording(value) {
+  recording = value;
+  chrome.storage.session.set({ [RECORDING_KEY]: value });
+  chrome.tabs.query({}).then((tabs) => tabs.forEach((tab) => {
+    // A tab where content.js doesn't run (chrome://, the Web Store) can't answer.
+    chrome.tabs.sendMessage(tab.id, { type: EYENAV_MESSAGE_TYPES.RECORDING_CHANGED, recording: value })
+      .catch(() => {});
+  }));
 }
 
 function relayReportToBackend(message, sender, sendResponse) {
@@ -54,7 +103,7 @@ function relayReportToBackend(message, sender, sendResponse) {
     return;
   }
 
-  isSessionActive()
+  isRecording()
     .then((active) => {
       if (!active) {
         // Not an error: the backend would drop it too. Reported as accepted
@@ -91,8 +140,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message && message.type === EYENAV_MESSAGE_TYPES.SESSION_STARTED) {
+    playedAt = Date.now();
+    setRecording(true);
     if (typeof message.tabId === 'number') startSessionTabs(message.tabId);
     return false;
+  }
+  if (message && message.type === EYENAV_MESSAGE_TYPES.SESSION_STOPPED) {
+    setRecording(false);
+    return false;
+  }
+  if (message && message.type === EYENAV_MESSAGE_TYPES.RECORDING_STATE) {
+    followStatus(message.recording === true);
+    return false;
+  }
+  if (message && message.type === EYENAV_MESSAGE_TYPES.GET_RECORDING) {
+    isRecording().then((value) => sendResponse({ recording: value }));
+    return true; // answered once the state is known
   }
   if (!message || message.type !== EYENAV_MESSAGE_TYPES.REPORT) return false;
 
@@ -149,7 +212,7 @@ function historyMove(history, url) {
 }
 
 function reportToBackend(endpoint, data) {
-  return isSessionActive()
+  return isRecording()
     .then((active) => active && postToBackend(endpoint, data))
     .catch((error) => console.error(`EyeNav: could not report ${endpoint}:`, error));
 }

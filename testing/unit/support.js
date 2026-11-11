@@ -66,12 +66,16 @@ const fakeDocumentLookups = {
 };
 
 // pageInputs: the <input>s already on the page when content.js starts.
-function loadContentScript({ relayResponse = { success: true, ok: true, data: {} }, pageInputs = [] } = {}) {
+// recording: what background.js answers when the page asks whether a session
+// is recording - true, false, or 'later' to answer with answerRecording().
+function loadContentScript({ relayResponse = { success: true, ok: true, data: {} }, pageInputs = [], recording = true } = {}) {
     const clock = makeClock();
     const sent = [];
     const logs = { log: [], error: [] };
-    let messageListener = null;
+    const messageListeners = [];
     let observeMutations = null;
+    let observerOptions = null;
+    let answerRecording = null;
 
     const sandbox = {
         window: { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1, scrollX: 0, scrollY: 0, addEventListener() {} },
@@ -85,15 +89,22 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
         XPathResult: { ORDERED_NODE_SNAPSHOT_TYPE: 7 },
         MutationObserver: class {
             constructor(callback) { observeMutations = callback; }
-            observe() {}
+            observe(target, options) { observerOptions = options; }
         },
         chrome: {
             runtime: {
+                // `sent` holds what is reported; the question whether a
+                // session is recording is answered here instead.
                 sendMessage(message, callback) {
+                    if (message.type === 'EYENAV_GET_RECORDING') {
+                        answerRecording = (value) => callback({ recording: value });
+                        if (recording !== 'later') answerRecording(recording);
+                        return;
+                    }
                     sent.push(message);
                     if (callback) callback(relayResponse);
                 },
-                onMessage: { addListener(fn) { messageListener = fn; } },
+                onMessage: { addListener(fn) { messageListeners.push(fn); } },
             },
         },
         console: { log: (...a) => logs.log.push(a.join(' ')), error: (...a) => logs.error.push(a.join(' ')) },
@@ -106,6 +117,11 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
     vm.runInContext(read('extension', 'content.js'), sandbox);
 
     const call = (expression) => vm.runInContext(expression, sandbox);
+    const deliver = (message) => {
+        let response;
+        messageListeners.forEach(listener => listener(message, {}, (r) => { response = r; }));
+        return response;
+    };
     sandbox.__element = registerFakeElement({
         nodeType: 1, tagName: 'BUTTON', id: 'go', className: '', textContent: ' Go ', parentNode: null,
         getAttribute: () => null,
@@ -117,11 +133,13 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
         /** Delivers DOM changes to content.js's MutationObserver, as one batch of MutationRecords. */
         mutate: (records) => observeMutations(records.map(record => ({ addedNodes: [], ...record }))),
         endpoints: () => sent.map(message => message.endpoint),
-        askViewport: () => {
-            let response;
-            messageListener({ type: 'EYENAV_GET_VIEWPORT' }, {}, (r) => { response = r; });
-            return response;
-        },
+        askViewport: () => deliver({ type: 'EYENAV_GET_VIEWPORT' }),
+        /** background.js telling the page that Play or Stop was pressed. */
+        announceRecording: (value) => deliver({ type: 'EYENAV_RECORDING_CHANGED', recording: value }),
+        /** background.js answering the page's question, when loaded with recording: 'later'. */
+        answerRecording: (value) => answerRecording(value),
+        /** What content.js's MutationObserver was asked to watch. */
+        observerOptions: () => observerOptions,
     };
 }
 
@@ -132,8 +150,9 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
  * chrome.storage.session: pass the same one to a second loadBackground to
  * play Chrome stopping and restarting the worker.
  */
-function loadBackground({ sessionActive = true, storage = {} } = {}) {
+function loadBackground({ sessionActive = true, storage = {}, backendDown = false } = {}) {
     const requests = [];
+    const announced = [];
     let messageListener = null;
     const navigationListeners = [];
     const tabListeners = { created: null, activated: [], removed: [] };
@@ -152,6 +171,12 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
             tabs: {
                 onActivated: { addListener(fn) { tabListeners.activated.push(fn); } },
                 onRemoved: { addListener(fn) { tabListeners.removed.push(fn); } },
+                // A web page and a chrome:// page, which has no content.js to answer.
+                query: async () => [{ id: 1 }, { id: 99 }],
+                sendMessage: async (tabId, message) => {
+                    if (tabId === 99) throw new Error('Could not establish connection. Receiving end does not exist.');
+                    announced.push({ tabId, ...message });
+                },
             },
             storage: {
                 session: {
@@ -163,6 +188,7 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
         },
         fetch(url, options = {}) {
             requests.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined });
+            if (backendDown) return Promise.reject(new TypeError('Failed to fetch'));
             const body = url.endsWith('/status') ? { sessionActive } : { status: 'received' };
             return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
         },
@@ -176,6 +202,8 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
     return {
         requests,
         storage,
+        /** What every page was told about Play and Stop. */
+        announced,
         advance: (ms) => { now += ms; },
         report: (endpoint) => new Promise((resolve) => {
             messageListener({ type: 'EYENAV_REPORT', endpoint, data: {} }, {}, resolve);
@@ -192,6 +220,14 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
         historyReports: () => requests.filter(r => r.url.endsWith('/history-info')).map(r => r.body.direction),
         /** Play pressed with `tabId` in front: the popup tells background.js. */
         startSession: (tabId) => messageListener({ type: 'EYENAV_SESSION_STARTED', tabId }, {}, () => {}),
+        /** Stop pressed: the popup or side panel tells background.js. */
+        stopSession: () => messageListener({ type: 'EYENAV_SESSION_STOPPED' }, {}, () => {}),
+        /** A popup or side panel passing on what /status just said. */
+        followStatus: (active) => messageListener({ type: 'EYENAV_RECORDING_STATE', recording: active }, {}, () => {}),
+        /** A page asking whether a session is recording, as content.js does when it loads. */
+        askRecording: () => new Promise((resolve) => {
+            messageListener({ type: 'EYENAV_GET_RECORDING' }, { tab: { id: 1 } }, resolve);
+        }),
         /** A link (target="_blank", or opened with Cmd+click) in `sourceTabId` opening `tabId`. */
         openTab: (sourceTabId, tabId) => tabListeners.created({ sourceTabId, sourceFrameId: 0, tabId, url: 'https://example.com/' }),
         /** The user bringing `tabId` to the front. */
@@ -205,6 +241,78 @@ function loadBackground({ sessionActive = true, storage = {} } = {}) {
         /** What reached the backend, in order: tab steps as "switch 1" / "close 2", the rest by endpoint. */
         steps: () => requests.filter(r => r.method === 'POST')
             .map(r => (r.url.endsWith('/tab-info') ? `${r.body.action} ${r.body.tab}` : r.url.replace(/^.*\/\/[^/]+/, ''))),
+    };
+}
+
+// ---------------------------------------------------------------- panel.js
+
+/**
+ * The popup's / side panel's panel.js with fake page and Chrome APIs, opened
+ * with no session running, on a window whose active tab is tab 7.
+ * start: how the backend answers /start - an HTTP status, or 'down' when it
+ * doesn't answer at all. stopOk: whether it accepts Stop.
+ */
+function loadPanel({ start = 200, stopOk = true } = {}) {
+    const messages = [];
+    const events = [];   // fetches and messages to background.js, in the order they happened
+    let status = { sessionActive: false, captureMode: null, errors: [] };
+    let pollTick = null;
+    const playButton = {
+        style: {}, listeners: new Set(),
+        addEventListener(type, fn) { if (type === 'click') this.listeners.add(fn); },
+        removeEventListener(type, fn) { if (type === 'click') this.listeners.delete(fn); },
+    };
+    const elements = { 'play-button': playButton, 'alert-below-button': { style: {} } };
+    const answer = (body, code = 200) => Promise.resolve({ ok: code < 300, status: code, json: () => Promise.resolve(body) });
+    const sandbox = {
+        navigator: { language: 'en-US' },
+        document: {
+            documentElement: { setAttribute() {} },
+            getElementById: (id) => elements[id] || null,
+            addEventListener() {},
+            hidden: false,
+        },
+        fetch(url) {
+            events.push(`fetch ${url.replace(/^.*\/\/[^/]+/, '')}`);
+            if (url.endsWith('/start')) {
+                if (start === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+                return answer({ status: start === 409 ? 'A session is already running' : 'started', activeCaptureMode: 'eye_voice' }, start);
+            }
+            if (url.endsWith('/stop')) return answer({ status: stopOk ? 'stopped' : 'Timed out waiting for: eye_tracking' }, stopOk ? 200 : 400);
+            if (url.endsWith('/status')) return answer(status);
+            return answer({});   // the locale and commands.json
+        },
+        AbortSignal: { timeout: () => undefined },
+        setInterval(fn) { pollTick = fn; },
+        chrome: {
+            tabs: {
+                query: (query, callback) => callback([{ id: 7, title: 'Example', url: 'https://example.com/' }]),
+                sendMessage: (tabId, message, callback) => callback({ width: 1280, height: 720 }),
+            },
+            runtime: { sendMessage: async (message) => { messages.push(message); events.push(message.type); } },
+            storage: { session: { get: async () => ({}) } },
+        },
+        console: { log() {}, warn() {}, error() {} },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(read('extension', 'shared', 'config.js'), sandbox);
+    vm.runInContext(read('extension', 'shared', 'panel.js'), sandbox);
+    sandbox.initEyeNavPanel('mouse_keyboard', { sessionActive: false, captureMode: null, errors: [] });
+    return {
+        /** What the panel told background.js, in order. */
+        messages,
+        events,
+        /** Clicks the Play / Stop button, and lets what it started finish. */
+        press: async () => {
+            [...playButton.listeners].forEach(fn => fn());
+            await flush();
+        },
+        /** One tick of the panel's /status polling, answered with `newStatus`. */
+        poll: async (newStatus) => {
+            status = newStatus;
+            pollTick();
+            await flush();
+        },
     };
 }
 
@@ -288,6 +396,6 @@ function makeDriver(log, { renderAfterCalls = 0, size, visibility, box } = {}) {
 const names = (log) => log.map(entry => entry[0]);
 
 module.exports = {
-    read, flush, plain, makeClock, loadContentScript, loadBackground, registerFakeElement,
+    read, flush, plain, makeClock, loadContentScript, loadBackground, loadPanel, registerFakeElement,
     loadSteps, loadStepsWithPage, makeElement, makeDriver, names,
 };

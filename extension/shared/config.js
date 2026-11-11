@@ -32,6 +32,13 @@ const EYENAV_MESSAGE_TYPES = {
     GET_VIEWPORT: 'EYENAV_GET_VIEWPORT',
     PAGE_MOVED: 'EYENAV_PAGE_MOVED',
     SESSION_STARTED: 'EYENAV_SESSION_STARTED',
+    SESSION_STOPPED: 'EYENAV_SESSION_STOPPED',
+    // content.js asking background.js whether a session is recording, and
+    // background.js telling every page when that changes.
+    GET_RECORDING: 'EYENAV_GET_RECORDING',
+    RECORDING_CHANGED: 'EYENAV_RECORDING_CHANGED',
+    // A popup or side panel telling background.js what /status just said.
+    RECORDING_STATE: 'EYENAV_RECORDING_STATE',
 };
 
 /**

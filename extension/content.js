@@ -1,38 +1,36 @@
 /**
- * Tag names EyeNav treats as interactive: relevant for click capture
- * (isRelevantElement below) and for attaching listeners to matching
- * descendants when new DOM subtrees appear (mutationCallback below).
- * @type {string[]}
+ * Whether a session is recording, as background.js says: true or false, or
+ * null until it has answered this page. Nothing is worked out or reported
+ * while it is false. Null counts as recording: background.js drops a report
+ * that comes outside a session, while a step that isn't reported is lost.
+ * @type {?boolean}
  */
-const INTERACTIVE_TAGS = ['a', 'button', 'input', 'select', 'textarea'];
-const INTERACTIVE_TAGS_SELECTOR = INTERACTIVE_TAGS.join(', ');
+let recording = null;
 
-/**
- * Check if an element is relevant
- * @param {HTMLElement} element
- * @returns {boolean}
- */
-function isRelevantElement(element) {
-    const isVisible = element.offsetWidth > 0 && element.offsetHeight > 0;
-    // Deliberately not INTERACTIVE_TAGS: div/span are included here because a
-    // visible div/span can still be a custom clickable widget, but they're
-    // excluded from INTERACTIVE_TAGS_SELECTOR since auto-attaching a listener
-    // to every div/span under a mutated node would be almost every element.
-    const isInteractiveTag = [...INTERACTIVE_TAGS, 'div', 'span'].includes(element.tagName.toLowerCase());
-    const hasClickSemantics = element.onclick || element.getAttribute('role') === 'button' || element.hasAttribute('tabindex');
-    const isLink = element.href !== undefined && element.href !== '';
-
-    return (isVisible && isInteractiveTag) || hasClickSemantics || isLink;
+function isRecording() {
+    return recording !== false;
 }
 
-/**
- * Report a captured interaction to the backend. Every interaction type
- * (click, input, and whatever gets added later) reports the same way, so
- * this is the one place that knows about the EyeNav server's address.
- * @param {string} endpoint - path under EYENAV_BACKEND_URL (see shared/config.js)
- * @param {Object} data - the interaction's payload
- * @param {string} label - used only for the console logs below
- */
+/** Asks background.js once, when the page loads. Until it answers, the page reports. */
+function askWhetherRecording() {
+    chrome.runtime.sendMessage({ type: EYENAV_MESSAGE_TYPES.GET_RECORDING }, (response) => {
+        // Reading lastError is what tells Chrome a failed request was handled.
+        if (chrome.runtime.lastError || !response || typeof response.recording !== 'boolean') return;
+        // A Play or Stop announced meanwhile is newer than this answer.
+        if (recording === null) recording = response.recording;
+    });
+}
+
+// Play and Stop, announced by background.js to every page. Stop drops the
+// reports still waiting for a gesture to settle: there is no session left
+// for them.
+chrome.runtime.onMessage.addListener((message) => {
+    if (!message || message.type !== EYENAV_MESSAGE_TYPES.RECORDING_CHANGED) return false;
+    recording = message.recording === true;
+    if (!recording) [...pendingReporters].forEach(reporter => reporter.cancel());
+    return false;
+});
+
 // Chains every POST onto the previous one, so requests always reach the
 // backend in the order they happened in the DOM. Without this, a field
 // commit (`change`) and a click fired moments apart are two independent,
@@ -91,14 +89,17 @@ function sendToBackground(endpoint, data) {
     });
 }
 
-function reportEvent(endpoint, data, label) {
-    console.log(`${label}, sending info:`, data);
-
+/**
+ * Report a captured interaction to the backend, through background.js. Only
+ * a failure is logged, and without the data: the page's console must not
+ * show what the user typed.
+ * @param {string} endpoint - path under EYENAV_BACKEND_URL (see shared/config.js)
+ * @param {Object} data - the interaction's payload
+ */
+function reportEvent(endpoint, data) {
     reportQueue = reportQueue
         .then(() => sendToBackground(endpoint, data))
-        .then(responseData => console.log(`${label} info received:`, responseData))
-        .catch(error => console.error('Error:', error));
-
+        .catch(error => console.error(`EyeNav: could not record ${endpoint}:`, error.message));
     return reportQueue;
 }
 
@@ -146,9 +147,7 @@ function isPageBackground(element) {
  * @param {MouseEvent} event
  */
 function handleClick(event) {
-    if (event.isEyeNavHandled) return;  // Prevent duplicate execution
-    event.isEyeNavHandled = true;  // Mark event as handled by EyeNav
-
+    if (!isRecording()) return;
     const element = clickedElement(event);
     if (isLabelEcho(element) || isPageBackground(element)) return;
 
@@ -158,7 +157,7 @@ function handleClick(event) {
     // Only what the backend turns into a step (see locator.js). textContent
     // used to be sent too (and ignored there): a click on <body> or a large
     // container posted the whole page's text, whatever it contained.
-    reportEvent('/tag-info', describeClickTarget(element, event), 'Clicked');
+    reportEvent('/tag-info', describeClickTarget(element, event));
 }
 
 /**
@@ -209,9 +208,7 @@ function isTextInput(element) {
 function handleInputCommit(event) {
     const element = event.target;
     const isSelect = element.tagName && element.tagName.toLowerCase() === 'select';
-    if (!isSelect && !isTextInput(element)) return;
-    if (event.isEyeNavHandled) return;
-    event.isEyeNavHandled = true;
+    if (!isRecording() || (!isSelect && !isTextInput(element))) return;
 
     flushPendingReports();
 
@@ -242,7 +239,7 @@ function reportFieldValue(element) {
         tagName: element.tagName.toLowerCase(),
         id: element.id || null,
         xpath: getXPath(element)
-    }, 'Input committed');
+    });
 }
 
 /** Reports the field's value unless it is the one it already reported, or has had since the page loaded. */
@@ -277,7 +274,7 @@ function commitFocusedField(clicked) {
  * @param {NavigateEvent} event
  */
 function handleNavigate(event) {
-    if (event.navigationType !== 'traverse') return;
+    if (!isRecording() || event.navigationType !== 'traverse') return;
     if (!event.userInitiated) {
         chrome.runtime.sendMessage({ type: EYENAV_MESSAGE_TYPES.PAGE_MOVED });
         return;
@@ -294,13 +291,13 @@ function handleNavigate(event) {
  * @param {KeyboardEvent} event
  */
 function handleKeyDown(event) {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (!isRecording() || event.key !== 'Enter' || event.isComposing) return;
     const field = event.target;
     if (!isTextInput(field) || field.tagName.toLowerCase() === 'textarea') return;
 
     flushPendingReports();
     reportFieldIfChanged(field);
-    reportEvent('/key-info', { key: 'Enter' }, 'Key pressed');
+    reportEvent('/key-info', { key: 'Enter' });
 }
 
 // Same limit the backend applies to any single captured field (MAX_FIELD_LENGTH
@@ -377,7 +374,7 @@ const RESIZE_REPORT_DEBOUNCE_MS = 400;
 let lastDevicePixelRatio = window.devicePixelRatio;
 
 function reportViewportNow() {
-    reportEvent('/viewport-info', { width: window.innerWidth, height: window.innerHeight }, 'Viewport resized');
+    reportEvent('/viewport-info', { width: window.innerWidth, height: window.innerHeight });
 }
 
 const resizeReporter = createSettledReporter(RESIZE_REPORT_DEBOUNCE_MS, reportViewportNow);
@@ -387,7 +384,8 @@ const resizeReporter = createSettledReporter(RESIZE_REPORT_DEBOUNCE_MS, reportVi
  * only the final size after a resize gesture settles gets reported, not
  * every intermediate frame. A resize that is really a zoom change is dropped
  * (along with any pending report, which would carry the zoomed size) instead
- * of being recorded as the window shrinking or growing.
+ * of being recorded as the window shrinking or growing. The zoom is followed
+ * while nothing records too, so a zoom before Play isn't taken for a resize.
  */
 function handleResize() {
     if (window.devicePixelRatio !== lastDevicePixelRatio) {
@@ -395,7 +393,7 @@ function handleResize() {
         resizeReporter.cancel();
         return;
     }
-    resizeReporter.trigger();
+    if (isRecording()) resizeReporter.trigger();
 }
 
 // ------------------------------------------------------------------ scrolling
@@ -437,7 +435,7 @@ function reportScroll(target, state) {
     if (target !== document && !xpath) return;
 
     state.last = position;
-    reportEvent('/scroll-info', { x: position.x, y: position.y, xpath }, 'Scrolled');
+    reportEvent('/scroll-info', { x: position.x, y: position.y, xpath });
 }
 
 /**
@@ -445,6 +443,7 @@ function reportScroll(target, state) {
  * @param {Event} event
  */
 function handleScroll(event) {
+    if (!isRecording()) return;
     const target = isPageScroll(event.target) ? document : event.target;
     if (target !== document && (target.nodeType !== 1 || scrollsBecauseOfTyping(target))) return;
 
@@ -475,7 +474,7 @@ function reportSelectedOption(select) {
         text: clipText(option.text.replace(/\s+/g, ' ').trim()),
         id: select.id || null,
         xpath: getXPath(select)
-    }, 'Option selected');
+    });
 }
 
 /**
@@ -491,7 +490,11 @@ function editingHost(element) {
     return host;
 }
 
-/** Text of each editing host when focus arrived, to tell whether it changed by the time focus leaves. */
+/**
+ * Text of each editing host when focus arrived, to tell whether it changed by
+ * the time focus leaves. Kept while nothing records too, so an editor focused
+ * before Play still reports what was typed in it after.
+ */
 const editableBaselines = new WeakMap();
 
 function handleEditableFocusIn(event) {
@@ -511,7 +514,7 @@ function handleEditableFocusOut(event) {
 
     const before = editableBaselines.get(host);
     editableBaselines.delete(host);
-    if (host.innerText === before) return;
+    if (!isRecording() || host.innerText === before) return;
 
     flushPendingReports();
     reportEvent('/input-info', {
@@ -519,7 +522,7 @@ function handleEditableFocusOut(event) {
         tagName: host.tagName.toLowerCase(),
         id: host.id || null,
         xpath: getXPath(host)
-    }, 'Rich text committed');
+    });
 }
 
 // --------------------------------------------------------------- drag and drop
@@ -552,72 +555,38 @@ function handleDrop(event) {
     const source = dragSource;
     const target = elementOf(event.target);
     dragSource = null;
-    if (!source || !target || source === target) return;
+    if (!isRecording() || !source || !target || source === target) return;
 
     const sourceXpath = getXPath(source);
     const targetXpath = getXPath(target);
     if (!sourceXpath || !targetXpath) return;
 
     flushPendingReports();
-    reportEvent('/drag-info', { sourceXpath, targetXpath }, 'Dragged');
+    reportEvent('/drag-info', { sourceXpath, targetXpath });
 }
 
 /**
- * Attaches the click handler to `node` itself and to every descendant that
- * matches INTERACTIVE_TAGS_SELECTOR - shared by both branches of
- * mutationCallback below, since a newly-added node and a node whose
- * attributes just changed need the exact same "this node plus its
- * interactive descendants" treatment.
- * @param {HTMLElement} node
- */
-function attachClickListeners(node) {
-    node.addEventListener('click', handleClick, true); // Capture phase
-    node.querySelectorAll(INTERACTIVE_TAGS_SELECTOR).forEach(child => {
-        child.addEventListener('click', handleClick, true); // Capture phase
-    });
-}
-
-/**
- * Mutation callback function for webpages that are dynamically updated.
- * This will attach click handlers to new elements that are added to the DOM.
+ * Follows password fields as the page changes, recording or not, since a
+ * field can become one before Play: a field the page adds, and a field whose
+ * type changes to or from "password".
  * @param {MutationRecord[]} mutations
  */
 function mutationCallback(mutations) {
     mutations.forEach(mutation => {
         mutation.addedNodes.forEach(node => {
             if (node.nodeType !== 1) return;
-
-            // Password inputs can arrive already in the DOM (not just via a
-            // later type="password" -> type="text" toggle), e.g. a form
-            // rendered client-side after this observer started.
             trackPasswordType(node);
-            if (node.querySelectorAll) {
-                node.querySelectorAll('input').forEach(trackPasswordType);
-            }
-
-            if (isRelevantElement(node)) {
-                attachClickListeners(node);
-            }
+            node.querySelectorAll('input').forEach(trackPasswordType);
         });
 
-        if (mutation.type === 'attributes' && mutation.target.nodeType === 1) {
-            const node = mutation.target;
-
-            if (mutation.attributeName === 'type') {
-                // Covers a field turning INTO a password field.
-                trackPasswordType(node);
-                // Covers the "show password" case: type flips FROM password
-                // to text. The current type alone can't tell us that
-                // anymore, so this only works because attributeOldValue is
-                // enabled below - once flagged, isTextInput() excludes this
-                // element permanently, regardless of its type from now on.
-                if ((mutation.oldValue || '').toLowerCase() === 'password') {
-                    passwordFields.add(node);
-                }
-            }
-
-            if (!node.hasAttribute('hidden') && node.style.display !== 'none') {
-                attachClickListeners(node);
+        if (mutation.type === 'attributes') {
+            // A field turning INTO a password field.
+            trackPasswordType(mutation.target);
+            // "Show password": the type flips FROM password to text, which only
+            // its old value (attributeOldValue below) still says. Once flagged,
+            // isTextInput() excludes the field for good, whatever its type.
+            if ((mutation.oldValue || '').toLowerCase() === 'password') {
+                passwordFields.add(mutation.target);
             }
         }
     });
@@ -663,20 +632,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
  * Main initialization function
  */
 function initialize() {
-    console.log('EyeNav content script initialized');
-
     // Password fields already on the page when this script runs also need
     // to be flagged up front, not just ones that arrive/change afterward.
     document.querySelectorAll('input').forEach(trackPasswordType);
 
     addEventListeners();
+    askWhetherRecording();
 
     const observer = new MutationObserver(mutationCallback);
     observer.observe(document.body, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'id', 'hidden', 'type'],
+        attributeFilter: ['type'],
         attributeOldValue: true
     });
 }

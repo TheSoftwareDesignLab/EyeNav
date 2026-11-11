@@ -355,10 +355,26 @@ Given('I set the viewport to {int}x{int}', async function (width, height) {
 // not a distance, so the replay scrolls a fixed, roughly equivalent amount.
 const VOICE_SCROLL_PIXELS = 400;
 
+// Longest a voice scroll waits for the page to stop moving: a smooth scroll
+// takes a few hundred ms. What it makes the page load (lazy images, infinite
+// lists) is waited for by the step that needs it.
+const SCROLL_SETTLE_TIMEOUT_MS = 1000;
+const SCROLL_DID_NOT_SETTLE = 'scroll did not settle';
+
+/** Scrolls the page by `pixels`, then waits until two looks in a row find it in the same place. */
 async function scrollBy(driver, pixels) {
     await driver.execute((distance) => window.scrollBy(0, distance), pixels);
-    // Lets a smooth scroll finish and anything it loads (lazy images, infinite lists) start.
-    return await driver.pause(500);
+    let last = null;
+    try {
+        await driver.waitUntil(async () => {
+            const y = await driver.execute(() => window.scrollY);
+            const settled = y === last;
+            last = y;
+            return settled;
+        }, { timeout: SCROLL_SETTLE_TIMEOUT_MS, interval: 100, timeoutMsg: SCROLL_DID_NOT_SETTLE });
+    } catch (error) {
+        if (error.message !== SCROLL_DID_NOT_SETTLE) throw error;
+    }
 }
 
 Given('I scroll down', async function () {
@@ -369,14 +385,13 @@ Given('I scroll up', async function () {
     return await scrollBy(this.driver, -VOICE_SCROLL_PIXELS);
 });
 
+// Both wait for the document to load (hooks.js).
 Given('I go back', async function () {
-    await this.driver.back();
-    return await this.driver.pause(1000);
+    return await this.driver.back();
 });
 
 Given('I go forward', async function () {
-    await this.driver.forward();
-    return await this.driver.pause(1000);
+    return await this.driver.forward();
 });
 
 /**
@@ -423,8 +438,39 @@ Given('I close tab {int}', async function (number) {
     return await followTab(this, next);
 });
 
+// Longest "I hit enter" waits for a navigation Enter may start (a search
+// box, a login form). An Enter that doesn't navigate goes on after it.
+const ENTER_NAVIGATION_WAIT_MS = 1500;
+const ENTER_DID_NOT_NAVIGATE = 'enter did not navigate';
+
+/**
+ * Presses Enter, then waits for the document or its address to change, so
+ * the next step doesn't find its element on the page being left. The
+ * document is marked first: a new one doesn't carry the mark, and a
+ * single-page app changes only the address. A page being replaced can't be
+ * asked anything, which counts as not there yet.
+ * @param {WebdriverIO.Browser} driver
+ */
+async function pressEnter(driver) {
+    const before = await driver.execute(() => {
+        document.eyenavBeforeEnter = true;
+        return location.href;
+    });
+    await driver.keys('Enter');
+    try {
+        await driver.waitUntil(async () => {
+            try {
+                return await driver.execute((url) => !document.eyenavBeforeEnter || location.href !== url, before);
+            } catch (error) {
+                return false;
+            }
+        }, { timeout: ENTER_NAVIGATION_WAIT_MS, interval: 100, timeoutMsg: ENTER_DID_NOT_NAVIGATE });
+    } catch (error) {
+        if (error.message !== ENTER_DID_NOT_NAVIGATE) throw error;
+    }
+}
+
 Given('I hit enter', async function () {
-    await this.driver.keys('Enter');
-    return await this.driver.pause(1000);
+    return await pressEnter(this.driver);
 });
 

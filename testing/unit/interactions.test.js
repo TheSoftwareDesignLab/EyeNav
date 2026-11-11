@@ -2,7 +2,8 @@
 //
 // The interactions beyond click, typing and resize - choosing an option in a
 // <select>, scrolling, rich-text (contenteditable) editing, and HTML5
-// drag-and-drop - from the page that captures them to the step that replays them.
+// drag-and-drop - from the page that captures them to the step that replays them;
+// and that none of them is worked out or reported while no session is recording.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
@@ -59,16 +60,6 @@ test('a select with nothing selected is not reported', async () => {
     await flush();
 
     assert.deepEqual(page.endpoints(), []);
-});
-
-test('the same change event is not reported twice', async () => {
-    const page = loadContentScript();
-    const event = { target: fakeSelect() };
-    fire(page, 'handleInputCommit', event);
-    fire(page, 'handleInputCommit', event);
-    await flush();
-
-    assert.equal(page.endpoints().length, 1);
 });
 
 test('a text longer than the backend accepts is cut before it is sent', async () => {
@@ -467,9 +458,10 @@ test('the session\'s tabs are still known after Chrome restarts the background w
     assert.deepEqual(after.steps(), ['close 2']);
 });
 
-test('tab steps are only sent while a session is recording', async () => {
-    const background = loadBackground({ sessionActive: false });
+test('tab steps are not sent once the session has stopped', async () => {
+    const background = loadBackground();
     background.startSession(1);
+    background.stopSession();
     await background.openTab(1, 2);
     background.closeTab(2);
     await settled();
@@ -555,12 +547,60 @@ test('the new element steps fail with a clear message when the element never app
         /No element found for xpath/);
 });
 
-test('the voice scroll steps really scroll the page, down and up', async () => {
-    const log = [];
-    const { steps, page } = loadStepsWithPage();
-    await steps['I scroll down'].call({ driver: makeDriver(log) });
-    await steps['I scroll up'].call({ driver: makeDriver(log) });
+// ------------------------------------------------ while no session is recording
 
-    assert.deepEqual(plain(page.calls), [['window.scrollBy', 0, 400], ['window.scrollBy', 0, -400]]);
-    assert.deepEqual(names(log).filter(n => n === 'pause').length, 2);
+test('while no session is recording, no locator is worked out and nothing is reported', async () => {
+    const page = loadContentScript({ recording: false });
+    page.run("getXPath = getShadowSelector = () => { throw new Error('a locator was worked out'); }");
+    const field = fakeField({ value: 'hola' });
+    const editor = fakeElement({ isContentEditable: true, innerText: 'antes' });
+
+    fire(page, 'handleClick', { target: fakeElement({ tagName: 'BUTTON', id: 'idle-button' }) });
+    fire(page, 'handleInputCommit', { target: field });
+    fire(page, 'handleKeyDown', { key: 'Enter', target: field });
+    page.window.scrollY = 300;
+    fire(page, 'handleScroll', { target: page.document });
+    page.window.innerWidth = 900;
+    page.resize();
+    fire(page, 'handleEditableFocusIn', { target: editor });
+    editor.innerText = 'después';
+    fire(page, 'handleEditableFocusOut', { target: editor });
+    fire(page, 'handleDragStart', { target: fakeElement({ id: 'idle-source' }) });
+    fire(page, 'handleDrop', { target: fakeElement({ id: 'idle-target' }) });
+    fire(page, 'handleNavigate', { navigationType: 'traverse', userInitiated: false });
+    page.clock.advance(1000);
+    await flush();
+
+    assert.deepEqual(page.sent, []);
+});
+
+test('Play and Stop reach the page: only what happens in between is reported', async () => {
+    const page = loadContentScript({ recording: false });
+    page.click();
+    page.announceRecording(true);
+    page.click();
+    page.announceRecording(false);
+    page.click();
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/tag-info']);
+});
+
+test('until background.js answers, the page reports; an answer older than a Stop does not undo it', async () => {
+    const page = loadContentScript({ recording: 'later' });
+    page.click();                      // not known yet: a report too many beats a step lost
+    page.announceRecording(false);     // Stop
+    page.answerRecording(true);        // the answer to the question asked when the page loaded
+    page.click();
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/tag-info']);
+});
+
+test('a scroll still settling when Stop is pressed is dropped', async () => {
+    const page = loadContentScript();
+    page.window.scrollY = 500;
+    fire(page, 'handleScroll', { target: page.document });
+    page.announceRecording(false);
+    page.clock.advance(1000);
+    await flush();
+    assert.deepEqual(page.endpoints(), []);
 });

@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-    flush, plain, loadContentScript, loadBackground, loadSteps, loadStepsWithPage, makeDriver, makeElement, names, registerFakeElement,
+    flush, plain, loadContentScript, loadBackground, loadPanel, loadSteps, loadStepsWithPage, makeDriver, makeElement, names, registerFakeElement,
 } = require('./support');
 
 // ---------------------------------------------------------------- content.js
@@ -55,21 +55,33 @@ test('a zoom change is not recorded as a resize and drops the pending report', a
     assert.deepEqual(page.endpoints(), ['/viewport-info']);
 });
 
-test('a backend rejection is surfaced as an error, not logged as received', async () => {
+/** A textarea holding what the user typed, which the page's console must never show. */
+function typedNote(page) {
+    page.sandbox.__note = registerFakeElement({
+        nodeType: 1, tagName: 'TEXTAREA', id: 'note', value: 'texto privado', defaultValue: '', parentNode: null,
+        getAttribute: () => null,
+    });
+    page.run('handleInputCommit({ target: __note })');
+}
+
+test('a backend rejection is logged as an error, without what was typed', async () => {
     const page = loadContentScript({ relayResponse: { success: true, ok: false, data: { status: 'bad event' } } });
-    page.click();
+    typedNote(page);
     await flush();
 
-    assert.ok(page.logs.error.some(line => line.includes('Backend rejected /tag-info: bad event')), page.logs.error.join('|'));
-    assert.ok(!page.logs.log.some(line => line.includes('info received')));
+    assert.ok(page.logs.error.some(line => line.includes('Backend rejected /input-info: bad event')), page.logs.error.join('|'));
+    assert.equal(page.logs.error.join('|').includes('texto privado'), false);
+    assert.deepEqual(page.logs.log, []);
 });
 
-test('an accepted report is still logged as received', async () => {
+test('accepted reports write nothing to the page console', async () => {
     const page = loadContentScript();
+    typedNote(page);
     page.click();
     await flush();
 
-    assert.ok(page.logs.log.some(line => line.includes('info received')));
+    assert.deepEqual(page.endpoints(), ['/input-info', '/tag-info']);
+    assert.deepEqual(page.logs.log, []);
     assert.deepEqual(page.logs.error, []);
 });
 
@@ -226,6 +238,23 @@ test('a text field turned into a password field stays excluded once shown as tex
     assertNothingTypedWasReported(page);
 });
 
+test('password fields are followed before Play too', async () => {
+    const field = fakeInput('text', { value: SECRET });
+    const page = loadContentScript({ recording: false });
+    page.mutate([{ type: 'childList', addedNodes: [field] }, typeChanged(field, 'password')]);
+    page.announceRecording(true);
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test('the page is only watched for type changes, so a class or style change does not walk it', () => {
+    const page = loadContentScript();
+    assert.deepEqual(plain(page.observerOptions()),
+        { childList: true, subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+    const element = { nodeType: 1, tagName: 'DIV', getAttribute: () => null, querySelectorAll() { throw new Error('the subtree was walked'); } };
+    page.mutate([typeChanged(element, 'text')]);
+});
+
 test('a field whose type changes between kinds of text is still reported', async () => {
     const field = fakeInput('search', { value: 'hola' });
     const page = loadContentScript({ pageInputs: [field] });
@@ -248,6 +277,8 @@ test('the relay refuses endpoints other than the report ones', async () => {
     assert.deepEqual(background.requests, []);
 });
 
+const paths = (background) => background.requests.map(r => r.url.replace('http://localhost:5001', ''));
+
 test('nothing is sent to the backend while no session is recording', async () => {
     const background = loadBackground({ sessionActive: false });
     const response = await background.report('/input-info');
@@ -256,15 +287,139 @@ test('nothing is sent to the backend while no session is recording', async () =>
     assert.deepEqual(background.requests.map(r => r.method), ['GET']);
 });
 
-test('reports during a session are sent, and the active state is reused briefly', async () => {
+test('a worker that does not know whether a session is recording asks the backend once', async () => {
+    // As after the extension is reloaded in the middle of a session.
     const background = loadBackground();
+    await Promise.all([background.report('/tag-info'), background.report('/input-info')]);
+    background.advance(60000);
     await background.report('/tag-info');
-    await background.report('/input-info');
-    background.advance(5000);
-    await background.report('/tag-info');
+    assert.deepEqual(paths(background), ['/status', '/tag-info', '/input-info', '/tag-info']);
 
-    assert.deepEqual(background.requests.map(r => r.url.replace('http://localhost:5001', '')),
-        ['/status', '/tag-info', '/input-info', '/status', '/tag-info']);
+    // Chrome stopping and restarting the worker between events: still known.
+    const restarted = loadBackground({ sessionActive: false, storage: background.storage });
+    await restarted.report('/tag-info');
+    assert.deepEqual(paths(restarted), ['/tag-info']);
+});
+
+test('a backend that does not answer has no session recording', async () => {
+    const background = loadBackground({ backendDown: true });
+    assert.deepEqual(plain(await background.askRecording()), { recording: false });
+    await background.report('/tag-info');
+    assert.deepEqual(paths(background), ['/status']);
+});
+
+test('Play and Stop decide what is sent, without asking the backend, and every page is told', async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.startSession(1);
+    await background.report('/tag-info');
+    background.stopSession();
+    await background.report('/tag-info');
+    await flush();
+
+    assert.deepEqual(paths(background), ['/tag-info']);
+    assert.deepEqual(plain(background.announced), [
+        { tabId: 1, type: 'EYENAV_RECORDING_CHANGED', recording: true },
+        { tabId: 1, type: 'EYENAV_RECORDING_CHANGED', recording: false },
+    ]);
+});
+
+test("what a popup or side panel reads from /status turns recording on or off, and leaves the session's tabs alone", async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.startSession(1);
+    await background.openTab(1, 2);
+    const tabs = background.storage['eyenav-session-tabs'];
+    background.advance(20000);           // long after the Play
+    background.followStatus(false);      // the session was stopped from elsewhere
+    await background.report('/tag-info');
+    background.followStatus(true);       // and one started again
+    await background.report('/input-info');
+
+    assert.deepEqual(paths(background), ['/input-info']);
+    assert.equal(background.storage['eyenav-session-tabs'], tabs);
+
+    // A worker that doesn't know yet takes it from there, without asking the backend.
+    const restarted = loadBackground({ sessionActive: false });
+    restarted.followStatus(true);
+    await restarted.report('/tag-info');
+    assert.deepEqual(paths(restarted), ['/tag-info']);
+});
+
+test('a /status answer that nothing records does not undo a Play the backend may still be starting', async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.startSession(1);
+    background.advance(1000);
+    background.followStatus(false);      // asked before the session existed
+    await background.report('/tag-info');
+    background.advance(20000);
+    background.followStatus(false);      // still nothing long after: the start failed
+    await background.report('/input-info');
+    assert.deepEqual(paths(background), ['/tag-info']);
+});
+
+test("a page asking whether a session is recording gets the answer, and a Play while it's looked up wins", async () => {
+    assert.deepEqual(plain(await loadBackground({ sessionActive: false }).askRecording()), { recording: false });
+
+    const background = loadBackground({ sessionActive: false });
+    const answer = background.askRecording();
+    background.startSession(1);
+    assert.deepEqual(plain(await answer), { recording: true });
+});
+
+// ------------------------------------------------------------------- panel.js
+
+/** What the panel told background.js about Play and Stop, leaving out what it passes on from /status. */
+const sessionMessages = (panel) => plain(panel.messages).filter(message => message.type !== 'EYENAV_RECORDING_STATE');
+const STARTED = { type: 'EYENAV_SESSION_STARTED', tabId: 7 };
+const STOPPED = { type: 'EYENAV_SESSION_STOPPED' };
+
+test('Play and Stop in the popup or side panel tell background.js', async () => {
+    const panel = loadPanel();
+    await flush();
+    await panel.press();   // Play
+    await panel.press();   // Stop
+    assert.deepEqual(sessionMessages(panel), [STARTED, STOPPED]);
+});
+
+test('Play tells background.js before /start is sent, so a popup closed meanwhile still records', async () => {
+    const panel = loadPanel();
+    await flush();
+    await panel.press();
+    const started = panel.events.indexOf('EYENAV_SESSION_STARTED');
+    assert.ok(started >= 0 && started < panel.events.indexOf('fetch /start'), panel.events.join(', '));
+});
+
+test('a /start that fails, or a backend that does not answer, undoes the Play', async () => {
+    for (const start of [400, 500, 'down']) {
+        const panel = loadPanel({ start });
+        await flush();
+        await panel.press();
+        assert.deepEqual(sessionMessages(panel), [STARTED, STOPPED], String(start));
+    }
+});
+
+test("a /start refused because the other surface's session is running leaves the pages recording", async () => {
+    const panel = loadPanel({ start: 409 });
+    await flush();
+    await panel.press();
+    assert.deepEqual(sessionMessages(panel), [STARTED]);
+    assert.deepEqual(plain(panel.messages.at(-1)), { type: 'EYENAV_RECORDING_STATE', recording: true });
+});
+
+test('a Stop the backend refuses leaves the pages recording', async () => {
+    const panel = loadPanel({ stopOk: false });
+    await flush();
+    await panel.press();
+    await panel.press();
+    assert.deepEqual(sessionMessages(panel), [STARTED]);
+});
+
+test('every /status answer tells background.js whether a session is recording', async () => {
+    const panel = loadPanel();
+    await flush();
+    await panel.poll({ sessionActive: true, captureMode: 'eye_voice', errors: [] });
+    assert.deepEqual(plain(panel.messages.at(-1)), { type: 'EYENAV_RECORDING_STATE', recording: true });
+    await panel.poll({ sessionActive: false, captureMode: null, errors: [] });
+    assert.deepEqual(plain(panel.messages.at(-1)), { type: 'EYENAV_RECORDING_STATE', recording: false });
 });
 
 // ------------------------------------------------------------------- step.js
@@ -591,19 +746,6 @@ test('closing another tab leaves the replay in the tab it was in', async () => {
 test('a tab that is not open fails with a clear message', async () => {
     const tabs = fakeTabs(2, 1);
     await assert.rejects(loadSteps()['I switch to tab {int}'].call(tabs.world, 3), /There is no tab 3: 2 tabs are open/);
-});
-
-test('the back and forward steps wait for the browser to move before pausing', async () => {
-    const log = [];
-    const driver = {
-        back: () => new Promise(resolve => setTimeout(() => { log.push('back'); resolve(); }, 5)),
-        forward: () => new Promise(resolve => setTimeout(() => { log.push('forward'); resolve(); }, 5)),
-        pause: async () => { log.push('pause'); },
-    };
-    const steps = loadSteps();
-    await steps['I go back'].call({ driver });
-    await steps['I go forward'].call({ driver });
-    assert.deepEqual(log, ['back', 'pause', 'forward', 'pause']);
 });
 
 test('href and id steps wait for their element before clicking', async () => {

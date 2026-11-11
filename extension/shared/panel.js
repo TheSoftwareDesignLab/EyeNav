@@ -272,12 +272,23 @@ function initEyeNavPanel(captureMode, knownStatus) {
         });
     }
 
+    /** A message for background.js, which may not be listening (the extension reloading). */
+    function tellBackground(message) {
+        chrome.runtime.sendMessage(message).catch(() => {});
+    }
+
     /**
      * Start the orchestrated session, in this surface's capture mode.
      */
     function startSession() {
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
             const activeTab = tabs[0];
+            // Before /start is even sent: the popup closes as soon as the user
+            // clicks the page, and nothing after /start's answer runs then -
+            // background.js would never learn the session started, and nothing
+            // would be recorded. Also the tab the recording starts in, which
+            // background.js numbers tab 1 to follow the session's tabs.
+            tellBackground({ type: EYENAV_MESSAGE_TYPES.SESSION_STARTED, tabId: activeTab.id });
 
             getViewportSize(activeTab.id).then(({ viewport, reachable }) => {
                 const pageDetails = {
@@ -305,7 +316,8 @@ function initEyeNavPanel(captureMode, knownStatus) {
                         if (status === 409) {
                             // Another session got there first (started from
                             // the other surface since this one last checked) -
-                            // not a failure to report, a state to sync to.
+                            // not a failure to report, a state to sync to. It
+                            // records, so the pages go on recording.
                             applyStatus({ sessionActive: true, captureMode: data.activeCaptureMode });
                             return;
                         }
@@ -313,10 +325,6 @@ function initEyeNavPanel(captureMode, knownStatus) {
                             throw new Error(data.status || 'Failed to start session');
                         }
                         setAlert(strings['sessionStarted'] || 'Session started');
-                        // The tab the recording starts in, which background.js
-                        // numbers tab 1 to follow the session's tabs.
-                        chrome.runtime.sendMessage({ type: EYENAV_MESSAGE_TYPES.SESSION_STARTED, tabId: activeTab.id })
-                            .catch(() => {});
                         setStoppableState();
                         // Any /status request still in flight was sent before
                         // this session existed: its (idle) answer is stale.
@@ -331,6 +339,8 @@ function initEyeNavPanel(captureMode, knownStatus) {
                     })
                     .catch(error => {
                         console.error('Error:', error);
+                        // No session started: the pages stop recording again.
+                        tellBackground({ type: EYENAV_MESSAGE_TYPES.SESSION_STOPPED });
                         setAlert(strings['failedToStart'] || 'Failed to start session');
                     });
             });
@@ -364,6 +374,8 @@ function initEyeNavPanel(captureMode, knownStatus) {
                     throw new Error(data.status || 'Failed to stop session');
                 }
                 setAlert(strings['sessionStopped'] || 'Session stopped');
+                // So the pages stop recording too (background.js).
+                tellBackground({ type: EYENAV_MESSAGE_TYPES.SESSION_STOPPED });
                 remindToCloseCleanEnvironment();
                 setStartableState();
                 statusRequestSeq++;
@@ -469,6 +481,11 @@ function initEyeNavPanel(captureMode, knownStatus) {
     }
 
     function applyStatus(data) {
+        // background.js follows what /status says, whichever surface asked:
+        // a session another surface started or stopped, or a Play or Stop
+        // whose popup closed before it could tell background.js how it went.
+        tellBackground({ type: EYENAV_MESSAGE_TYPES.RECORDING_STATE, recording: data.sessionActive === true });
+
         // Notices follow every answer (an error can appear while the session
         // is otherwise unchanged), unlike the state below, which only
         // redraws on a change. A synthetic status without `errors` (the 409
