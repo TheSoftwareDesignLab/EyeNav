@@ -28,10 +28,12 @@ const MAX_LOCATOR_VALUE_LENGTH = 80;
  * What a click on something inside it really is a click on: a click on the
  * <span> or <img> inside a link is a click on the link, and recording the
  * link lets its locator use the link's href or text instead of a long path
- * down to the span.
+ * down to the span. An <a> without href counts too: pages make links out of
+ * it with a script (a search box's suggestions, a menu's entries), and the
+ * click otherwise lands on the <b> or <span> highlighting part of its text.
  */
 const CLICKABLE_SELECTOR = [
-    'a[href]', 'area[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
+    'a', 'area[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
     '[role="button"]', '[role="link"]', '[role="menuitem"]', '[role="tab"]',
     '[role="checkbox"]', '[role="radio"]', '[role="switch"]', '[role="option"]',
 ].join(', ');

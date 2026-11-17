@@ -13,17 +13,16 @@ def escape_gherkin_string(value):
     Backslashes are doubled first so a stray "\" right before the escaped
     quote can't be mis-read as escaping it, which would shift where Cucumber
     thinks the {string} ends and can make the whole step fail to match
-    (verified against the installed cucumber-expressions). Cucumber only
-    unescapes \\" back to " on the matching side though, not \\\\ back to \\,
-    so this is a one-way trip for backslashes: a value with a literal
-    backslash (e.g. a Windows path typed into a field) replays with it
-    doubled. ids and xpaths never contain backslashes, so this only affects
-    typed text, and only when it contains one.
+    (verified against the installed cucumber-expressions).
 
     Newlines can't appear in a Gherkin step at all - it's a single physical
-    line - so they're flattened to a literal "\n" marker rather than left as
-    a real line break, which would otherwise split the step across two lines
-    and break the whole file's parsing.
+    line - so they're written as a "\n" marker rather than left as a real
+    line break, which would otherwise split the step across two lines and
+    break the whole file's parsing.
+
+    Cucumber only turns \\" back into ", so the replay's step definitions
+    (fromFeature in testing/features/web/step_definitions/step.js) turn \\n
+    back into a line break and \\\\ into one backslash.
     """
     return (
         value.replace("\\", "\\\\")

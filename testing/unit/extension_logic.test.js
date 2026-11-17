@@ -661,6 +661,44 @@ test('typing into a field waits for it, focuses it, clears it, then types', asyn
     assert.deepEqual(names(log), ['waitUntil', 'click', 'clearValue', 'keys']);
 });
 
+// What feature_writer.py writes for a value (escape_gherkin_string), read back
+// through Cucumber's own {string}, as Kraken does.
+let cucumberExpressions = null;
+try { cucumberExpressions = require('../node_modules/@cucumber/cucumber-expressions'); } catch { /* testing/ not installed */ }
+
+test('text written on several lines, with backslashes or quotes, is typed as it was recorded', { skip: !cucumberExpressions && 'needs npm install in testing/' }, async () => {
+    const { CucumberExpression, ParameterTypeRegistry } = cucumberExpressions;
+    const pattern = 'I type {string} into field with xpath {string}';
+    const expression = new CucumberExpression(pattern, new ParameterTypeRegistry());
+    for (const [value, written] of [
+        ['uno\ndos', 'uno\\ndos'],
+        ['C:\\Users\\ana', 'C:\\\\Users\\\\ana'],
+        ['dijo "hola"', 'dijo \\"hola\\"'],
+        ['\\n sin salto', '\\\\n sin salto'],
+        ['barra y comilla \\"', 'barra y comilla \\\\\\"'],
+    ]) {
+        const args = expression.match(`I type "${written}" into field with xpath "//textarea"`).map(arg => arg.getValue(null));
+        const log = [];
+        await loadSteps()[pattern].call({ driver: makeDriver(log) }, ...args);
+        assert.deepEqual(log.find(entry => entry[0] === 'keys'), ['keys', value], written);
+    }
+});
+
+test('the old id and href steps find ids and addresses with characters CSS treats specially', async () => {
+    for (const [pattern, arg, selector] of [
+        ['I click on tag with id {string}', 'skip-button:2', '[id="skip-button:2"]'],
+        ['I click on tag with id {string}', '2024-menu', '[id="2024-menu"]'],
+        ['I click on tag with href {string}', '/buscar?q="a b"', 'a[href="/buscar?q=\\"a b\\""]'],
+    ]) {
+        const driver = makeDriver([]);
+        const lookUp = driver.$;
+        const selectors = [];
+        driver.$ = (s) => { selectors.push(s); return lookUp(s); };
+        await loadSteps()[pattern].call({ driver }, arg);
+        assert.deepEqual(selectors, [selector], arg);
+    }
+});
+
 test('a transparent element (opacity 0) that takes up space is ready to be clicked', async () => {
     // A carousel's arrow before the mouse is over it, an open accordion's "+":
     // WebdriverIO's isDisplayed() calls these hidden and waited for them forever.

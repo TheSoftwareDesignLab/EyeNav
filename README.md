@@ -108,7 +108,7 @@ Then, with the backend running, from `environment/`:
 npm run record -- https://example.com
 ```
 
-Open EyeNav from the Extensions (puzzle piece) icon in that window, choose a mode and press **Play**; press **Stop** when done (EyeNav then says the test is saved and to close the window) and close the window (or press Ctrl+C in the terminal). The profile is deleted when the window closes, so every recording starts from the same state. The command refuses to start if the backend is not running or a session is already recording.
+Open EyeNav from the Extensions (puzzle piece) icon in that window, choose a mode and press **Play**; press **Stop** when done (EyeNav then says the test is saved and to close the window) and close the window (or press Ctrl+C in the terminal). If the window is closed while still recording, the command stops the session itself and the test is saved, as with Stop. The profile is deleted when the window closes, so every recording starts from the same state. The command refuses to start if the backend is not running or a session is already recording.
 
 Window size, language, timezone and color scheme (`"light"` or `"dark"`) are set in `environment/environment.json`. The other display preferences a page can read (reduced motion, forced colors, contrast) are fixed to Playwright's defaults, so they don't depend on how the computer is set either.
 
@@ -120,7 +120,7 @@ Back/forward use Chrome's own shortcuts for each OS: <kbd>Cmd</kbd>+<kbd>[</kbd>
 
 Locators are built in `extension/locator.js` to survive the page being loaded again: widgets injecting elements, lists rendering in another order, ids generated at runtime.
 
-- A click on something inside a link or button (a `<span>`, an `<img>`, an icon) is recorded as a click on that link or button.
+- A click on something inside a link or button (a `<span>`, an `<img>`, an icon) is recorded as a click on that link or button. An `<a>` without `href` counts as a link too: pages turn it into one with a script, as in a search box's suggestions.
 - A click on a link drawn on an image (an image map's `<area>`) is recorded as that link, by its `title`, `alt` or `href`. The browser gives an `<area>` no box of its own, so the replay works out the part of the image it covers and clicks in the middle of it.
 - A click on a `<label>` is one step: the click the browser then passes on to its checkbox, radio or field is not recorded again (replaying both would tick and untick a checkbox).
 - A click is recorded with one locator, which the replay both scrolls to and clicks: an XPath, or a CSS selector for a click inside a shadow root (below).
@@ -151,7 +151,7 @@ Voice commands that act through the browser are recorded once. In the mode that 
 
 Scrolls and resizes are reported once the gesture has settled (about 300-400 ms without a new event), so a long scroll is one step with its final position, and they are always written before the click or edit that follows them.
 
-What is not recorded: a click on the bare page background (on `<body>` itself, no element of it), since there is nothing to point the replay at; the browser's other controls (reload, the address bar); keys other than Enter (what was typed is read from the field); password fields; a `<select multiple>` (its change event only carries the final selection); a browser zoom (it is not a window resize); the scrolling a text field does while you type; a drop of a file from the desktop; drags driven by mouse events instead of the HTML5 drag API (many sortable-list libraries); and `contenteditable` regions inside an iframe.
+What is not recorded: a click on the bare page background (on `<body>` itself, no element of it), since there is nothing to point the replay at; the browser's other controls (reload, the address bar); keys other than Enter (what was typed is read from the field); password fields, and fields the page marks with `autocomplete` as a payment card's details (`cc-*`), a sign-in code (`one-time-code`) or a password (`current-password`, `new-password`); a `<select multiple>` (its change event only carries the final selection); a browser zoom (it is not a window resize); the scrolling a text field does while you type; a drop of a file from the desktop; drags driven by mouse events instead of the HTML5 drag API (many sortable-list libraries); and `contenteditable` regions inside an iframe.
 
 Voice commands `scroll down` / `scroll up` replay as a scroll of 400 px, since only the direction is recorded.
 

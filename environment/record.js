@@ -14,7 +14,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const {
-    EXTENSION_ID, CLEAN_ENVIRONMENT_FLAG, parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, isEyeNavWorker,
+    EXTENSION_ID, CLEAN_ENVIRONMENT_FLAG, parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, stopLeftoverSession,
+    isEyeNavWorker,
 } = require('./launch');
 
 const EXTENSION_LOAD_TIMEOUT_MS = 10000;
@@ -99,6 +100,9 @@ async function main() {
         fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
     console.log('Browser closed and its profile deleted.');
+    if (await stopLeftoverSession()) {
+        console.log('The session was still recording: it was stopped and its test saved, as Stop does.');
+    }
 }
 
 main().catch((error) => {

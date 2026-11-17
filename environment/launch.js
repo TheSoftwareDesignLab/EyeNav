@@ -218,6 +218,34 @@ async function checkBackend(fetchImpl = fetch, url = BACKEND_STATUS_URL) {
     return status;
 }
 
+/**
+ * Ends the session if it is still recording once the clean browser is closed,
+ * as Stop would: its .feature is written. Closing the window without Stop
+ * would otherwise leave the backend recording, and the next clean
+ * environment would refuse to open (checkBackend). The backend was idle when
+ * this browser opened, so a session recording now was started in it.
+ * @param {typeof fetch} [fetchImpl]
+ * @param {string} [statusUrl]
+ * @returns {Promise<boolean>} whether a session had to be stopped
+ */
+async function stopLeftoverSession(fetchImpl = fetch, statusUrl = BACKEND_STATUS_URL) {
+    let status;
+    try {
+        status = await (await fetchImpl(statusUrl)).json();
+    } catch {
+        return false;   // A backend that doesn't answer isn't recording anything.
+    }
+    if (!status || !status.sessionActive) return false;
+
+    const stopUrl = new URL('/stop', statusUrl).href;
+    const response = await fetchImpl(stopUrl, { method: 'POST' });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(`The session is still recording and the backend could not stop it (${body.status || response.status}). Stop it with: curl -X POST ${stopUrl}`);
+    }
+    return true;
+}
+
 /** Whether a service worker URL is EyeNav's background.js. */
 function isEyeNavWorker(workerUrl, extensionId = EXTENSION_ID) {
     return workerUrl.startsWith(`chrome-extension://${extensionId}/`);
@@ -233,6 +261,7 @@ module.exports = {
     loadEnvironmentConfig,
     buildLaunchOptions,
     checkBackend,
+    stopLeftoverSession,
     isEyeNavWorker,
     chromiumExecutablePath,
     replayCapabilities,

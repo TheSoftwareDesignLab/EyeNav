@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
     EXTENSION_DIR, EXTENSION_ID, CONFIG_PATH,
-    parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, isEyeNavWorker,
+    parseTargetUrl, loadEnvironmentConfig, buildLaunchOptions, checkBackend, stopLeftoverSession, isEyeNavWorker,
     replayCapabilities, pageSettingsCommands, CLEAN_ENVIRONMENT_FLAG,
 } = require('../../environment/launch');
 
@@ -88,6 +88,34 @@ test('no clean browser opens while the backend is down or already recording', as
     await assert.rejects(checkBackend(down), /not answering .*python backend\/main\.py/);
     await assert.rejects(checkBackend(fakeFetch({ sessionActive: true, captureMode: 'mouse_keyboard' })), /mouse_keyboard session is already recording/);
     assert.deepEqual(await checkBackend(fakeFetch({ sessionActive: false, captureMode: null })), { sessionActive: false, captureMode: null });
+});
+
+/** A backend whose /status says `sessionActive`, and whose /stop answers `stopStatus`; `calls` lists what was asked. */
+function fakeBackend(sessionActive, stopStatus = 200) {
+    const calls = [];
+    const fetchImpl = async (url, options = {}) => {
+        calls.push(`${options.method || 'GET'} ${new URL(url).pathname}`);
+        if (url.endsWith('/status')) return { ok: true, json: async () => ({ sessionActive }) };
+        return { ok: stopStatus === 200, status: stopStatus, json: async () => ({ status: 'Timed out waiting for: voice' }) };
+    };
+    return { fetchImpl, calls };
+}
+
+test('a session still recording when the clean browser closes is stopped, as Stop would', async () => {
+    const backend = fakeBackend(true);
+    assert.equal(await stopLeftoverSession(backend.fetchImpl), true);
+    assert.deepEqual(backend.calls, ['GET /status', 'POST /stop']);
+});
+
+test('nothing is stopped after Stop was pressed, or with the backend down', async () => {
+    const idle = fakeBackend(false);
+    assert.equal(await stopLeftoverSession(idle.fetchImpl), false);
+    assert.deepEqual(idle.calls, ['GET /status']);
+    assert.equal(await stopLeftoverSession(async () => { throw new TypeError('fetch failed'); }), false);
+});
+
+test('a session the backend could not stop is reported, with how to stop it', async () => {
+    await assert.rejects(stopLeftoverSession(fakeBackend(true, 400).fetchImpl), /could not stop it \(Timed out waiting for: voice\).*curl -X POST http:\/\/127\.0\.0\.1:5001\/stop/);
 });
 
 test('the replay gets the same language, timezone and appearance, as the commands Playwright sends', () => {

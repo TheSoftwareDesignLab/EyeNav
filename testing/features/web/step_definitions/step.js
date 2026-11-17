@@ -6,6 +6,23 @@ const { Given } = require('@cucumber/cucumber');
 const ELEMENT_WAIT_TIMEOUT_MS = 15000;
 
 /**
+ * The value a {string} of a recording stands for. feature_writer.py writes a
+ * line break as \n and a backslash as \\, since a step is one line, and
+ * Cucumber only turns \" back into ": without this, text typed on several
+ * lines (a textarea, an editor) would be replayed with a literal "\n"
+ * instead of the line break, and a backslash would be typed twice.
+ * @param {string} value
+ */
+function fromFeature(value) {
+    return value.replace(/\\([\\n])/g, (escape, character) => (character === 'n' ? '\n' : '\\'));
+}
+
+/** `value` as a CSS string, between double quotes. */
+function cssString(value) {
+    return `"${value.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ')}"`;
+}
+
+/**
  * Whether an element is visible the way Playwright defines it: it takes up
  * space on the page and isn't visibility: hidden (display: none leaves it no
  * size). Unlike WebdriverIO's isDisplayed(), a transparent element
@@ -177,20 +194,22 @@ async function resolveShadowElement(driver, selector) {
 // (feature_writer.py). Older recordings click by href or id instead: these
 // two steps keep them replaying.
 Given('I click on tag with href {string}', async function (href) {
-    const element = await this.driver.$(`a[href="${href}"]`);
+    const element = await this.driver.$(`a[href=${cssString(fromFeature(href))}]`);
     await waitUntilReady(element);
     return await element.click();
 });
 
 Given('I click on tag with id {string}', async function (id) {
-    const element = await this.driver.$(`#${id}`);
+    // [id=...], not #id: an id can start with a digit or hold characters
+    // like ":" (skip-button:2) that a #id selector reads as something else.
+    const element = await this.driver.$(`[id=${cssString(fromFeature(id))}]`);
     await waitUntilReady(element);
     return await element.click();
 });
 
 
 Given('I click on tag with xpath {string}', async function (xpath) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     if (await isArea(element)) return await clickArea(this.driver, element);
     return await element.click();
 });
@@ -230,7 +249,7 @@ async function clickAtOffset(driver, element, x, y) {
 }
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     // An older recording of an <area> carries an offset from the empty box
     // the browser reports for it, which is no offset at all.
     if (await isArea(element)) return await clickArea(this.driver, element);
@@ -245,7 +264,7 @@ Given('I click on tag with xpath {string} at {int},{int} from its center', async
  * acting on whatever happened to be at that screen position.
  */
 Given('I scroll until I can see the element with xpath {string}', async function (xpath) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     const areaBox = await visibleAreaBox(this.driver, element);
     if (areaBox) return await centerOnScreen(this.driver, areaBox);
     // Centered, not wdio's default (aligned to the top edge): a sticky or
@@ -255,25 +274,25 @@ Given('I scroll until I can see the element with xpath {string}', async function
 });
 
 Given('I scroll until I can see the element with shadow selector {string}', async function (selector) {
-    const element = await resolveShadowElement(this.driver, selector);
+    const element = await resolveShadowElement(this.driver, fromFeature(selector));
     return await element.scrollIntoView({ block: 'center', inline: 'center' });
 });
 
 Given('I click on tag with shadow selector {string}', async function (selector) {
-    const element = await resolveShadowElement(this.driver, selector);
+    const element = await resolveShadowElement(this.driver, fromFeature(selector));
     return await element.click();
 });
 
 Given('I click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
-    const element = await resolveShadowElement(this.driver, selector);
+    const element = await resolveShadowElement(this.driver, fromFeature(selector));
     return await clickAtOffset(this.driver, element, x, y);
 });
 
 Given('I select {string} in the dropdown with xpath {string}', async function (optionText, xpath) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     // By visible text, as recorded: it reads the same in the .feature as on the
     // page, and survives an option's value being renumbered.
-    return await element.selectByVisibleText(optionText);
+    return await element.selectByVisibleText(fromFeature(optionText));
 });
 
 Given('I scroll the page to {int},{int}', async function (x, y) {
@@ -281,28 +300,28 @@ Given('I scroll the page to {int},{int}', async function (x, y) {
 });
 
 Given('I scroll the element with xpath {string} to {int},{int}', async function (xpath, x, y) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     return await this.driver.execute((el, left, top) => el.scrollTo(left, top), element, x, y);
 });
 
 Given('I drag the element with xpath {string} onto the element with xpath {string}', async function (sourceXpath, targetXpath) {
-    const source = await resolveXpathElement(this.driver, sourceXpath);
-    const target = await resolveXpathElement(this.driver, targetXpath);
+    const source = await resolveXpathElement(this.driver, fromFeature(sourceXpath));
+    const target = await resolveXpathElement(this.driver, fromFeature(targetXpath));
     return await source.dragAndDrop(target);
 });
 
 Given('I input {string}', async function (text) {
-    return await this.driver.keys(text);
+    return await this.driver.keys(fromFeature(text));
 });
 
 Given('I type {string} into field with xpath {string}', async function (text, xpath) {
-    const element = await resolveXpathElement(this.driver, xpath);
+    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     await element.click();
     // Without this, replaying into a field that already has content
     // (autofill, a default value) appends instead of matching what was
     // actually recorded.
     await element.clearValue();
-    return await this.driver.keys(text);
+    return await this.driver.keys(fromFeature(text));
 });
 
 /**

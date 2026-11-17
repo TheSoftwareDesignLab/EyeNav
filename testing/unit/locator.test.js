@@ -103,6 +103,23 @@ test('a click on the text inside a link is recorded on the link, by its href', {
     assert.deepEqual([click.offsetX, click.offsetY], [null, null]);
 });
 
+test('a click on the highlighted part of a suggestion made of an <a> without href is recorded on the <a>, by its text', { skip }, async () => {
+    // A search box's suggestions: links a script follows, with the typed part in bold.
+    await open(`<input id="q" value="ing">
+        <ul class="suggestions">
+            <li><a onclick="return false"><b>Ing</b>eniería de Sistemas</a></li>
+            <li><a onclick="return false"><b>Ing</b>eniería Civil</a></li>
+        </ul>`);
+    const click = await record('text=eniería Civil', { position: { x: 2, y: 5 } });
+    assert.equal(click.tagName, 'a');
+    assert.equal(click.xpath, '//a[normalize-space()="Ingeniería Civil"]');
+    assert.deepEqual(click.replayFinds, { xpath: true, shadow: null });
+    assert.deepEqual([click.offsetX, click.offsetY], [null, null]);
+
+    const onBold = await record('li:nth-child(1) b');
+    assert.equal(onBold.xpath, '//a[normalize-space()="Ingeniería de Sistemas"]');
+});
+
 test('a click on a link drawn on an image (an image map <area>) is recorded as that link, with no offset', { skip }, async () => {
     // As on sistemas.uniandes.edu.co: the university's logo is the left part of a banner image.
     await open(`<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" usemap="#map_banner" width="1024" height="91" style="display: block">
