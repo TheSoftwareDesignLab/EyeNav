@@ -1,3 +1,5 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { After, Before } = require('@cucumber/cucumber');
 const { WebClient } = require('kraken-node');
 const environment = require('../../../../environment/launch');
@@ -75,6 +77,65 @@ async function followTabs(browser) {
     return { current: () => current, select: (page) => { current = page; } };
 }
 
+// A screenshot takes well under a second; one that takes longer than this
+// isn't coming.
+const SCREENSHOT_TIMEOUT_MS = 5000;
+
+/**
+ * The visible part of `page` as a PNG, the way WebdriverIO's DevTools driver
+ * takes it (takeScreenshot), but asked over a DevTools connection of its own
+ * each time instead of through puppeteer's page.screenshot().
+ * Kraken takes a screenshot after every step (AfterStep in kraken-node), and
+ * Chromium never answers one asked for while a form sent by POST is
+ * replacing the page: every time with the back/forward cache off, as the
+ * replay runs (replayCapabilities), now and then even with it on. The step
+ * then failed at Cucumber's 30 s although it had done its part - a login, a
+ * contact form. Puppeteer takes screenshots one at a time, so that one would
+ * also hold every later screenshot of the replay. Asked again over a new
+ * connection, the new page answers. A screenshot that fails twice is left
+ * out of the report: Kraken goes on without it.
+ * @param {import('puppeteer-core').Page} page
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Buffer>}
+ */
+async function captureScreenshot(page, timeoutMs = SCREENSHOT_TIMEOUT_MS) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        const session = await page.target().createCDPSession();
+        let timer;
+        try {
+            const timedOut = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs, null); });
+            // As puppeteer asks for it: the tab brought to the front first (a
+            // tab in the background has nothing drawn to capture). An answer
+            // that never comes is rejected when the connection is closed
+            // below: nothing is waiting for it by then.
+            const asked = session.send('Target.activateTarget', { targetId: page.target()._targetId })
+                .then(() => session.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }))
+                .catch(() => null);
+            const shot = await Promise.race([asked, timedOut]);
+            if (shot) return Buffer.from(shot.data, 'base64');
+        } finally {
+            clearTimeout(timer);
+            session.detach().catch(() => {});
+        }
+    }
+    throw new Error(`The browser did not answer a screenshot in ${(2 * timeoutMs) / 1000} s`);
+}
+
+/**
+ * WebdriverIO's saveScreenshot (a .png file, its folder already there),
+ * taken with captureScreenshot from the tab the replay is in.
+ * @param {() => import('puppeteer-core').Page} currentPage
+ * @param {string} filepath
+ */
+async function saveScreenshot(currentPage, filepath) {
+    if (typeof filepath !== 'string' || !filepath.endsWith('.png')) {
+        throw new Error('saveScreenshot expects a filepath of type string and ".png" file ending');
+    }
+    const screenshot = await captureScreenshot(currentPage());
+    fs.writeFileSync(path.resolve(filepath), screenshot);
+    return screenshot;
+}
+
 // Replays in the same browser, language, timezone and color scheme the clean
 // recording environment records in (environment/environment.json), so a
 // recording and its replay see the same page.
@@ -100,6 +161,7 @@ Before(async function() {
     this.driver.overwriteCommand('url', async (_url, address) => { await this.currentPage().goto(address, ready); });
     this.driver.overwriteCommand('back', async () => { await this.currentPage().goBack(ready); });
     this.driver.overwriteCommand('forward', async () => { await this.currentPage().goForward(ready); });
+    this.driver.overwriteCommand('saveScreenshot', (_saveScreenshot, filepath) => saveScreenshot(this.currentPage, filepath));
 
     // Every command also waits for a page that is still loading after a click
     // (see patches/devtools+7.35.0.patch: until its document is ready). Bounded

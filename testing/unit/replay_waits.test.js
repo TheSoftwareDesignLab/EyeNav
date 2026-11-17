@@ -103,3 +103,70 @@ test('a page that keeps scrolling is waited for only up to the limit', async () 
     await steps['I scroll up'].call({ driver: makeDriver([]) });   // the fake wait gives up after 50 looks
     assert.equal(y, 500);
 });
+
+// ------------------------------------------------- Kraken's screenshot after each step
+
+/** hooks.js's own functions, with Cucumber and Kraken stubbed: its Before and After are only registered. */
+function loadHooks() {
+    const vm = require('node:vm');
+    const { read } = require('./support');
+    const sandbox = {
+        require: (name) => (name.startsWith('node:') ? require(name) : { Before() {}, After() {}, WebClient: class {} }),
+        setTimeout, clearTimeout, Promise, Error, Buffer,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(read('testing', 'features', 'web', 'support', 'hooks.js'), sandbox);
+    return sandbox;
+}
+
+/**
+ * A tab whose DevTools connections answer a screenshot as `answers` says, one
+ * entry per connection: true answers, false never does. `log` gets what was sent.
+ */
+function tabAnswering(answers, log) {
+    let opened = 0;
+    return {
+        target: () => ({
+            _targetId: 'TAB1',
+            createCDPSession: async () => {
+                const connection = ++opened;
+                return {
+                    send: (method, params) => {
+                        log.push(`${connection} ${method}${params && params.targetId ? ` ${params.targetId}` : ''}`);
+                        if (method !== 'Page.captureScreenshot') return Promise.resolve({});
+                        return answers[connection - 1] ? Promise.resolve({ data: Buffer.from('png').toString('base64') }) : new Promise(() => {});
+                    },
+                    detach: async () => { log.push(`${connection} detach`); },
+                };
+            },
+        }),
+    };
+}
+
+test('a screenshot the browser does not answer, as after a form sent by POST, is asked again over a new connection', async () => {
+    const { captureScreenshot } = loadHooks();
+    const log = [];
+    const shot = await captureScreenshot(tabAnswering([false, true], log), 50);
+    assert.equal(String(shot), 'png');
+    assert.deepEqual(log, [
+        '1 Target.activateTarget TAB1', '1 Page.captureScreenshot', '1 detach',
+        '2 Target.activateTarget TAB1', '2 Page.captureScreenshot', '2 detach',
+    ]);
+});
+
+test('a screenshot answered at once takes one connection; one never answered fails, which Kraken skips', async () => {
+    const { captureScreenshot } = loadHooks();
+    const log = [];
+    await captureScreenshot(tabAnswering([true], log), 50);
+    assert.deepEqual(log, ['1 Target.activateTarget TAB1', '1 Page.captureScreenshot', '1 detach']);
+    await assert.rejects(captureScreenshot(tabAnswering([false, false], []), 20), /did not answer a screenshot/);
+});
+
+test('every screenshot after one that was never answered is still taken', async () => {
+    // puppeteer's page.screenshot() takes them one at a time: one never
+    // answered held every later one, so a replay lost them all after a POST.
+    const { captureScreenshot } = loadHooks();
+    const page = tabAnswering([false, true, true, true], []);
+    await captureScreenshot(page, 30);
+    for (let step = 0; step < 2; step++) assert.equal(String(await captureScreenshot(page, 30)), 'png');
+});
