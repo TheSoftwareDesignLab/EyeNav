@@ -104,6 +104,16 @@ test('a page that keeps scrolling is waited for only up to the limit', async () 
     assert.equal(y, 500);
 });
 
+test('Escape is pressed in the page, and a reload goes through the driver hooks.js makes wait for the document', async () => {
+    const log = [];
+    const driver = makeDriver(log);
+    driver.refresh = async () => { log.push(['refresh']); };
+    const steps = loadSteps();
+    await steps['I press escape'].call({ driver });
+    await steps['I reload the page'].call({ driver });
+    assert.deepEqual(log, [['keys', 'Escape'], ['refresh']]);
+});
+
 // ------------------------------------------------- Kraken's screenshot after each step
 
 /** hooks.js's own functions, with Cucumber and Kraken stubbed: its Before and After are only registered. */

@@ -292,14 +292,18 @@ def key_info():
     if error:
         return error
 
-    # Only Enter is recorded (it submits a field's form); what was typed is
-    # reported by /input-info. Skipped in eye_voice mode for the same reason
-    # as /input-info: there the key comes from voice_control's own "enter",
-    # which it already logs.
-    if _as_str(data.get('key')) != 'Enter':
-        return jsonify({"status": "Only the Enter key is recorded"}), 400
-
-    error = _publish_browser_event("enter", {}, skip_in_modes=("eye_voice",))
+    # Only Enter (it submits a field's form) and Escape (it closes a dialog,
+    # a menu, a list of suggestions) are recorded; what was typed is
+    # reported by /input-info. Enter is skipped in eye_voice mode for the
+    # same reason as /input-info: there the key comes from voice_control's
+    # own "enter", which it already logs. No voice command presses Escape.
+    key = _as_str(data.get('key'))
+    if key == 'Enter':
+        error = _publish_browser_event("enter", {}, skip_in_modes=("eye_voice",))
+    elif key == 'Escape':
+        error = _publish_browser_event("escape", {})
+    else:
+        return jsonify({"status": "Only the Enter and Escape keys are recorded"}), 400
     if error:
         return error
 
@@ -324,6 +328,32 @@ def history_info():
         return error
 
     return jsonify({"status": "History information received"}), 200
+
+
+@app.route('/page-info', methods=['POST'])
+def page_info():
+    data, error = _json_object_or_400()
+    if error:
+        return error
+
+    # What the browser itself did to the page, as background.js sees it: a
+    # reload (the toolbar button, F5), or an address typed in the address bar
+    # (or a bookmark). Recorded in every mode: no voice command does either.
+    action = _as_str(data.get('action'))
+    if action == "reload":
+        error = _publish_browser_event("reload", {})
+    elif action == "navigate":
+        url = data.get('url')
+        # Whole, never cut to MAX_FIELD_LENGTH: a shortened address is another page.
+        if not isinstance(url, str) or len(url) > MAX_FIELD_LENGTH or not url.startswith(("http://", "https://")):
+            return jsonify({"status": f"url must be an http or https address of at most {MAX_FIELD_LENGTH} characters"}), 400
+        error = _publish_browser_event("navigate", {"url": url})
+    else:
+        return jsonify({"status": "action must be reload or navigate"}), 400
+    if error:
+        return error
+
+    return jsonify({"status": "Page information received"}), 200
 
 
 # More tabs than this in one recording is not a real session.

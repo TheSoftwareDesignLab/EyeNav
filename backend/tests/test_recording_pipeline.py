@@ -201,6 +201,15 @@ class FeatureWriterTests(unittest.TestCase):
         for bad in ({"action": "open", "tab": 2}, {"action": "close", "tab": "2"}, {"action": "close", "tab": True}, {"action": "switch"}):
             self.assertIsNone(feature_writer.to_gherkin_step(tab(**bad)), bad)
 
+    def test_escape_reload_and_typed_addresses_become_their_steps(self):
+        event = lambda kind, **data: event_model.build_event("browser", kind, data)
+        self.assertEqual(feature_writer.to_gherkin_step(event("escape")), "\tAnd I press escape")
+        self.assertEqual(feature_writer.to_gherkin_step(event("reload")), "\tAnd I reload the page")
+        self.assertEqual(feature_writer.to_gherkin_step(event("navigate", url="https://example.com/a")),
+                         '\tAnd I navigate to page "https://example.com/a"')
+        for bad in ({}, {"url": ""}, {"url": 5}):
+            self.assertIsNone(feature_writer.to_gherkin_step(event("navigate", **bad)), bad)
+
     def test_resize_reuses_the_viewport_step_text(self):
         event = event_model.build_event("browser", "resize", {"width": 1024, "height": 768})
         self.assertEqual(feature_writer.to_gherkin_step(event), "\tAnd I set the viewport to 1024x768")
@@ -330,6 +339,15 @@ class RouteTests(RecordingTestCase):
         self.client.post("/stop")
         steps = [line.strip() for line in read(session.test_file).splitlines() if "tab " in line]
         self.assertEqual(steps, ["And I close tab 2", "And I switch to tab 1"])
+
+    def test_escape_reload_and_typed_addresses_are_recorded_in_eye_voice_mode_too(self):
+        # No voice command does any of them, so there is nothing to record twice.
+        with patch.object(session_manager, "get_active_capture_mode", return_value="eye_voice"), \
+                patch.object(event_bus, "publish") as publish:
+            self.client.post("/key-info", json={"key": "Escape"})
+            self.client.post("/page-info", json={"action": "reload"})
+            self.client.post("/page-info", json={"action": "navigate", "url": "https://example.com/"})
+            self.assertEqual([c.args[1] for c in publish.call_args_list], ["escape", "reload", "navigate"])
 
     def test_tab_steps_are_recorded_in_eye_voice_mode_too(self):
         # No voice command switches or closes a tab, so there is nothing to record twice.

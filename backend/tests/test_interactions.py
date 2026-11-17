@@ -126,9 +126,34 @@ class InteractionRouteTests(RecordingTestCase):
             "And I hit enter",
         ])
 
-    def test_keys_other_than_enter_are_refused(self):
-        for body in ({"key": "a"}, {"key": ["Enter"]}, {}):
+    def test_escape_is_recorded_after_the_text_typed_before_it(self):
+        self.client.post("/input-info", json={"text": "Ing", "xpath": '//input[@name="q"]'})
+        response = self.client.post("/key-info", json={"key": "Escape"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.recorded_steps(), [
+            'And I type "Ing" into field with xpath "//input[@name=\\"q\\"]"',
+            "And I press escape",
+        ])
+
+    def test_keys_other_than_enter_and_escape_are_refused(self):
+        for body in ({"key": "a"}, {"key": "Tab"}, {"key": ["Enter"]}, {}):
             self.assertEqual(self.client.post("/key-info", json=body).status_code, 400, body)
+        self.assertEqual(self.recorded_steps(), [])
+
+    def test_a_reload_and_an_address_typed_in_the_address_bar_are_recorded(self):
+        self.assertEqual(self.client.post("/page-info", json={"action": "reload"}).status_code, 200)
+        url = 'https://example.com/buscar?q=ingenier%C3%ADa&orden=1#resultados'
+        self.assertEqual(self.client.post("/page-info", json={"action": "navigate", "url": url}).status_code, 200)
+        self.assertEqual(self.recorded_steps(), [
+            "And I reload the page",
+            f'And I navigate to page "{url}"',
+        ])
+
+    def test_a_page_step_without_a_valid_action_or_address_is_refused(self):
+        for body in ({"action": "open"}, {}, {"action": "navigate"}, {"action": "navigate", "url": ["https://x.com"]},
+                     {"action": "navigate", "url": "javascript:alert(1)"}, {"action": "navigate", "url": "chrome://settings"},
+                     {"action": "navigate", "url": "https://x.com/" + "a" * 5000}):
+            self.assertEqual(self.client.post("/page-info", json=body).status_code, 400, str(body)[:80])
         self.assertEqual(self.recorded_steps(), [])
 
     def test_the_browsers_back_and_forward_are_recorded(self):

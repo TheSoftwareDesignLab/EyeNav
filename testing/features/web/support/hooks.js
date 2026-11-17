@@ -151,8 +151,8 @@ Before(async function() {
     this.currentPage = tabs.current;
     this.selectPage = tabs.select;
 
-    // Kraken's "I navigate to page" (driver.url) and the back/forward steps
-    // otherwise wait for every resource of the page to finish loading - ads,
+    // Kraken's "I navigate to page" (driver.url), and the back, forward and
+    // reload steps otherwise wait for every resource of the page to finish loading - ads,
     // analytics, videos - and one slow resource would make the step time out
     // on a page that is long usable. They wait for the document itself instead,
     // as the recording environment opens its page; each step after them waits
@@ -161,6 +161,7 @@ Before(async function() {
     this.driver.overwriteCommand('url', async (_url, address) => { await this.currentPage().goto(address, ready); });
     this.driver.overwriteCommand('back', async () => { await this.currentPage().goBack(ready); });
     this.driver.overwriteCommand('forward', async () => { await this.currentPage().goForward(ready); });
+    this.driver.overwriteCommand('refresh', async () => { await this.currentPage().reload(ready); });
     this.driver.overwriteCommand('saveScreenshot', (_saveScreenshot, filepath) => saveScreenshot(this.currentPage, filepath));
 
     // Every command also waits for a page that is still loading after a click

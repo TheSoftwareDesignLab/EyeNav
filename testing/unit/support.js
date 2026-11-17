@@ -242,12 +242,17 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
         }),
         /** The page in tab 1 saying it moved through its history by itself. */
         pageMoved: () => messageListener({ type: 'EYENAV_PAGE_MOVED' }, { tab: { id: 1 } }, () => {}),
-        /** A top-frame navigation in tab 1, as chrome.webNavigation reports it. */
-        navigate: (url, { backForward = false, reload = false, frameId = 0 } = {}) => navigationListeners[0]({
-            tabId: 1, frameId, url,
-            transitionType: reload ? 'reload' : 'link',
-            transitionQualifiers: backForward ? ['forward_back'] : [],
+        /**
+         * A top-frame navigation, in tab 1 unless said, as chrome.webNavigation
+         * reports it: a link unless it was a reload, or `transition` says what.
+         */
+        navigate: (url, { backForward = false, reload = false, frameId = 0, tabId = 1, transition, qualifiers = [] } = {}) => navigationListeners[0]({
+            tabId, frameId, url,
+            transitionType: transition || (reload ? 'reload' : 'link'),
+            transitionQualifiers: backForward ? ['forward_back', ...qualifiers] : qualifiers,
         }),
+        /** What background.js sent to /page-info, in order. */
+        pageSteps: () => requests.filter(r => r.url.endsWith('/page-info')).map(r => r.body),
         /** The history moves POSTed to the backend, in order. */
         historyReports: () => requests.filter(r => r.url.endsWith('/history-info')).map(r => r.body.direction),
         /** Play pressed with `tabId` in front: the popup tells background.js. */

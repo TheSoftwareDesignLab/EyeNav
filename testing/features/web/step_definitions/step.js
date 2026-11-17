@@ -493,3 +493,14 @@ Given('I hit enter', async function () {
     return await pressEnter(this.driver);
 });
 
+// Escape closes what is open (a dialog, a menu, a list of suggestions): the
+// next step waits for whatever it needs from the page as it is then.
+Given('I press escape', async function () {
+    return await this.driver.keys('Escape');
+});
+
+// The browser's reload button. Waits for the reloaded document, as hooks.js
+// makes the navigation steps do (refresh is overwritten there).
+Given('I reload the page', async function () {
+    return await this.driver.refresh();
+});

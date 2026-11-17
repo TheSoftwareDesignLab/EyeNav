@@ -89,6 +89,19 @@ def to_gherkin_step(event):
     if event.type == "enter":
         return '\tAnd I hit enter'
 
+    if event.type == "escape":
+        return '\tAnd I press escape'
+
+    if event.type == "reload":
+        return '\tAnd I reload the page'
+
+    if event.type == "navigate":
+        # Kraken's own step, the one that opens the scenario's first page.
+        url = data.get("url")
+        if not isinstance(url, str) or not url:
+            return None
+        return f'\tAnd I navigate to page "{escape_gherkin_string(url)}"'
+
     if event.type == "back":
         return '\tAnd I go back'
 

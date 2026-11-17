@@ -309,9 +309,44 @@ function reportToBackend(endpoint, data) {
     .catch((error) => console.error(`EyeNav: could not report ${endpoint}:`, error));
 }
 
+// How Chrome marks (transitionType) a page asked for from the browser itself
+// rather than the page: an address or a search typed in the address bar, a
+// bookmark.
+const ADDRESS_BAR_TRANSITIONS = new Set(['typed', 'generated', 'keyword', 'keyword_generated', 'auto_bookmark']);
+
+/**
+ * The step for what the browser did to the page by itself, which nothing on
+ * the page can report: its reload button (F5, Cmd+R) - a page reloading
+ * itself from a script is a "link" with "client_redirect" instead, which the
+ * click that ran it already replays - or an address typed in the address bar
+ * or a bookmark. Only web addresses: the replay can't open the browser's own
+ * pages (chrome://, about:) the same way.
+ * @param {Object} details - a chrome.webNavigation event's details
+ * @returns {?{action: string, url?: string}} what /page-info gets, or null
+ */
+function browserNavigationStep(details) {
+  if (details.transitionType === 'reload') return { action: 'reload' };
+  if (ADDRESS_BAR_TRANSITIONS.has(details.transitionType) && /^https?:\/\//.test(details.url)) {
+    return { action: 'navigate', url: details.url };
+  }
+  return null;
+}
+
+/**
+ * Whether the replay has `tabId`: the tab the session started in, or one a
+ * link opened from it. A tab opened by hand isn't in the replay, so what is
+ * done in it isn't recorded. Before a session has tabs (the extension was
+ * reloaded in the middle of one), every tab counts.
+ */
+async function isSessionTab(tabId) {
+  const tabs = (await chrome.storage.session.get(SESSION_TABS_KEY))[SESSION_TABS_KEY];
+  return !tabs || tabs.open.includes(tabId);
+}
+
 /**
  * Keeps the tab's list of addresses in step with a navigation, and records
- * it if it was the browser's own Back or Forward.
+ * it if it was the browser's own Back, Forward or reload, or an address
+ * typed in the address bar (browserNavigationStep).
  * @param {Object} details - a chrome.webNavigation event's details
  */
 async function recordHistoryNavigation(details) {
@@ -324,7 +359,13 @@ async function recordHistoryNavigation(details) {
       history.urls = history.urls.slice(0, history.index + 1).concat(details.url).slice(-MAX_TAB_HISTORY);
       history.index = history.urls.length - 1;
     }
-    return writeTabHistory(details.tabId, history);
+    await writeTabHistory(details.tabId, history);
+    const step = browserNavigationStep(details);
+    if (step && await isSessionTab(details.tabId)) {
+      await actingIn(details.tabId);
+      await reportToBackend('/page-info', step);
+    }
+    return;
   }
 
   const moved = historyMove(history, details.url);
@@ -341,7 +382,7 @@ async function recordHistoryNavigation(details) {
   const pageMovedTime = pageMovedAt.get(details.tabId);
   const movedByPage = pageMovedTime !== undefined && Date.now() - pageMovedTime < PAGE_MOVE_GRACE_MS;
   pageMovedAt.delete(details.tabId);
-  if (movedByPage) return;
+  if (movedByPage || !(await isSessionTab(details.tabId))) return;
 
   await actingIn(details.tabId);
   const direction = moved < 0 ? 'back' : 'forward';

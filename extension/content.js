@@ -298,20 +298,33 @@ function handleNavigate(event) {
 }
 
 /**
- * Enter in a single-line text field submits its form (a search box, a login
- * form). The field's value is reported first, then the key, so the replay
- * types the text and then presses Enter. No other key is recorded: what was
- * typed is read from the field itself.
+ * The two keys that do something besides typing:
+ * - Enter in a single-line text field submits its form (a search box, a
+ *   login form).
+ * - Escape, anywhere, closes what is open: a dialog, a menu, a list of
+ *   suggestions. Held down, it is recorded once.
+ * The focused field's value, or the text of the editor (contenteditable) it
+ * is in, is reported first, then the key, so the replay types the text and
+ * then presses the key (Escape in a search field also empties it). No other
+ * key is recorded: what was typed is read from the field itself.
  * @param {KeyboardEvent} event
  */
 function handleKeyDown(event) {
-    if (!isRecording() || event.key !== 'Enter' || event.isComposing) return;
+    if (!isRecording() || event.isComposing) return;
     const field = event.target;
-    if (!isTextInput(field) || field.tagName.toLowerCase() === 'textarea') return;
+    const inTextField = Boolean(field && field.tagName) && isTextInput(field);
+
+    if (event.key === 'Enter') {
+        if (!inTextField || field.tagName.toLowerCase() === 'textarea') return;
+    } else if (event.key !== 'Escape' || event.repeat) {
+        return;
+    }
 
     flushPendingReports();
-    reportFieldIfChanged(field);
-    reportEvent('/key-info', { key: 'Enter' });
+    const editor = inTextField ? null : editingHost(field);
+    if (inTextField) reportFieldIfChanged(field);
+    else if (editor && editableBaselines.has(editor)) reportEditableIfChanged(editor);
+    reportEvent('/key-info', { key: event.key });
 }
 
 // Same limit the backend applies to any single captured field (MAX_FIELD_LENGTH
@@ -525,12 +538,23 @@ function handleEditableFocusIn(event) {
 function handleEditableFocusOut(event) {
     const host = editingHost(event.target);
     if (!host || !editableBaselines.has(host)) return;
-
-    const before = editableBaselines.get(host);
+    if (isRecording()) {
+        flushPendingReports();
+        reportEditableIfChanged(host);
+    }
     editableBaselines.delete(host);
-    if (!isRecording() || host.innerText === before) return;
+}
 
-    flushPendingReports();
+/**
+ * Reports the text of an editing host focus arrived in, if it changed since
+ * focus arrived or since it was last reported - before focus leaves, when a
+ * key that does something else (Escape) is pressed in it.
+ * @param {Element} host - an editing host with a baseline (handleEditableFocusIn)
+ */
+function reportEditableIfChanged(host) {
+    const before = editableBaselines.get(host);
+    editableBaselines.set(host, host.innerText);
+    if (host.innerText === before) return;
     reportEvent('/input-info', {
         text: clipText(host.innerText),
         tagName: host.tagName.toLowerCase(),

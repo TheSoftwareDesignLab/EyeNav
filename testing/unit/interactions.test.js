@@ -360,6 +360,116 @@ test('other keys, Enter in a textarea, and Enter while composing text are not re
     assert.deepEqual(page.endpoints(), []);
 });
 
+// ---------------------------------------------------------------- Escape key
+
+test('Escape is reported wherever it is pressed: closing a dialog, a menu', async () => {
+    const page = loadContentScript();
+    fire(page, 'handleKeyDown', { key: 'Escape', target: fakeElement({ tagName: 'DIV', id: 'dialogo' }) });
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/key-info']);
+    assert.deepEqual(plain(page.sent[0].data), { key: 'Escape' });
+});
+
+test('Escape in a text field reports what was typed first, so the replay types it before pressing Escape', async () => {
+    // A list of suggestions closed with Escape, or a search field it empties.
+    const page = loadContentScript();
+    fire(page, 'handleKeyDown', { key: 'Escape', target: fakeField({ value: 'Ing' }) });
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/input-info', '/key-info']);
+    assert.equal(page.sent[0].data.text, 'Ing');
+});
+
+test('Escape in an editor (contenteditable) reports its text first, and leaving it then reports nothing more', async () => {
+    // A mention or emoji list closed with Escape while writing a comment.
+    const page = loadContentScript();
+    const editor = fakeEditor('');
+    fire(page, 'handleEditableFocusIn', { target: editor });
+    editor.innerText = 'Hola @ana';
+    fire(page, 'handleKeyDown', { key: 'Escape', target: editor });
+    fire(page, 'handleEditableFocusOut', { target: editor });
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/input-info', '/key-info']);
+    assert.equal(page.sent[0].data.text, 'Hola @ana');
+
+    // Text written after the Escape is reported when focus leaves, as always.
+    fire(page, 'handleEditableFocusIn', { target: editor });
+    fire(page, 'handleKeyDown', { key: 'Escape', target: editor });
+    editor.innerText = 'Hola @ana, mira esto';
+    fire(page, 'handleEditableFocusOut', { target: editor });
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/input-info', '/key-info', '/key-info', '/input-info']);
+    assert.equal(page.sent[3].data.text, 'Hola @ana, mira esto');
+});
+
+test('Escape held down, while composing text, or with no session recording is not reported', async () => {
+    const page = loadContentScript();
+    fire(page, 'handleKeyDown', { key: 'Escape', repeat: true, target: fakeElement({ tagName: 'DIV' }) });
+    fire(page, 'handleKeyDown', { key: 'Escape', isComposing: true, target: fakeField({ value: 'にほん' }) });
+    const idle = loadContentScript({ recording: false });
+    fire(idle, 'handleKeyDown', { key: 'Escape', target: fakeElement({ tagName: 'DIV' }) });
+    await flush();
+    assert.deepEqual(page.endpoints(), []);
+    assert.deepEqual(idle.endpoints(), []);
+});
+
+test('Escape in a password field reports only the key, never what was typed', async () => {
+    const page = loadContentScript();
+    const field = fakeField({ value: 'secreto', getAttribute: (name) => (name === 'type' ? 'password' : null) });
+    fire(page, 'handleKeyDown', { key: 'Escape', target: field });
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/key-info']);
+    assert.equal(JSON.stringify(page.sent).includes('secreto'), false);
+});
+
+// ------------------------------------------------- reload and the address bar
+
+test("the browser's reload and an address typed in the address bar or a bookmark are recorded", async () => {
+    const background = loadBackground();
+    await background.navigate('/inicio');
+    await background.navigate('/inicio', { reload: true });
+    await background.navigate('https://example.com/buscar?q=a', { transition: 'typed', qualifiers: ['from_address_bar'] });
+    await background.navigate('https://www.google.com/search?q=uniandes', { transition: 'generated', qualifiers: ['from_address_bar'] });
+    await background.navigate('https://example.com/favorito', { transition: 'auto_bookmark' });
+    assert.deepEqual(plain(background.pageSteps()), [
+        { action: 'reload' },
+        { action: 'navigate', url: 'https://example.com/buscar?q=a' },
+        { action: 'navigate', url: 'https://www.google.com/search?q=uniandes' },
+        { action: 'navigate', url: 'https://example.com/favorito' },
+    ]);
+});
+
+test('a page that reloads or moves itself, a link, a form, and the browser\'s own pages are not recorded as page steps', async () => {
+    // Measured in Chromium: location.reload() and location.href = ... from a
+    // script are "link" with "client_redirect"; the click that ran them replays them.
+    const background = loadBackground();
+    await background.navigate('/inicio', { qualifiers: ['client_redirect'] });
+    await background.navigate('/enviado', { transition: 'form_submit' });
+    await background.navigate('/otra');
+    await background.navigate('chrome://settings/', { transition: 'typed', qualifiers: ['from_address_bar'] });
+    await background.navigate('about:blank', { transition: 'typed' });
+    assert.deepEqual(background.pageSteps(), []);
+});
+
+test('an address typed in a session tab is followed by Back to the page it left', async () => {
+    const background = loadBackground({ sessionActive: false, tabUrl: '/inicio' });
+    background.startSession(1);
+    await background.navigate('https://example.com/otra', { transition: 'typed' });
+    await background.navigate('/inicio', { backForward: true });
+    assert.deepEqual(background.steps(), ['/page-info', '/history-info']);
+    assert.deepEqual(background.historyReports(), ['back']);
+});
+
+test('what is done in a tab opened by hand is not recorded: the replay has no such tab', async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.startSession(1);
+    for (let i = 0; i < 30; i++) await flush();
+    await background.navigate('/ayuda', { tabId: 7 });
+    await background.navigate('/ayuda', { tabId: 7, reload: true });
+    await background.navigate('https://example.com/', { tabId: 7, transition: 'typed' });
+    await background.navigate('/ayuda', { tabId: 7, backForward: true });
+    assert.deepEqual(background.steps(), []);
+});
+
 // --------------------------------------------------------- browser Back/Forward
 
 test("the browser's Back and Forward are recorded from the browser, one step per page moved", async () => {
