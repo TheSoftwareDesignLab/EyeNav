@@ -393,6 +393,37 @@ test('which way the tab went is still known after Chrome restarts the background
     assert.deepEqual(after.historyReports(), ['back']);
 });
 
+test('no address of any tab is kept while no session is recording', async () => {
+    const background = loadBackground({ sessionActive: false });
+    for (const url of ['/correo', '/banco']) await background.navigate(url);
+    assert.deepEqual(plain(background.tabHistories()), {});
+});
+
+test('a Back to the page where Play was pressed is recorded, and Stop forgets every address', async () => {
+    const background = loadBackground({ sessionActive: false, tabUrl: '/inicio' });
+    background.startSession(1);
+    await background.navigate('/eventos');
+    await background.navigate('/inicio', { backForward: true });
+    await background.navigate('/eventos', { backForward: true });
+    assert.deepEqual(background.historyReports(), ['back', 'forward']);
+
+    background.stopSession();
+    await flush();
+    await flush();
+    assert.deepEqual(plain(background.tabHistories()), {});
+});
+
+test("a tab's list of addresses stops growing, and Back still works", async () => {
+    const background = loadBackground();
+    for (let page = 1; page <= 80; page++) await background.navigate(`/pagina-${page}`);
+    const kept = background.tabHistories()['1'];
+    assert.equal(kept.urls.length, 50);
+    assert.equal(kept.urls.at(-1), '/pagina-80');
+
+    await background.navigate('/pagina-78', { backForward: true });
+    assert.deepEqual(background.historyReports(), ['back', 'back']);
+});
+
 // ---------------------------------------------------------------- tabs
 
 // Lets background.js finish the tab updates it queued.

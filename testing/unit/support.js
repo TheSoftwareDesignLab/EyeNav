@@ -145,12 +145,18 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
 
 // ---------------------------------------------------------------- background.js
 
+const EXTENSION_ID = 'eyenav-extension-id';
+/** The sender Chrome gives a message from the popup. */
+const POPUP = { id: EXTENSION_ID, url: `chrome-extension://${EXTENSION_ID}/popup/popup.html` };
+/** The sender Chrome gives a message from content.js in a web page, in tab 1. */
+const WEB_PAGE = { id: EXTENSION_ID, url: 'https://example.com/', tab: { id: 1 } };
+
 /**
  * background.js with fake Chrome APIs. `storage` stands for
  * chrome.storage.session: pass the same one to a second loadBackground to
  * play Chrome stopping and restarting the worker.
  */
-function loadBackground({ sessionActive = true, storage = {}, backendDown = false } = {}) {
+function loadBackground({ sessionActive = true, storage = {}, backendDown = false, tabUrl = '/inicio' } = {}) {
     const requests = [];
     const announced = [];
     let messageListener = null;
@@ -162,7 +168,11 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
         importScripts() {},
         chrome: {
             sidePanel: { setPanelBehavior: () => Promise.resolve() },
-            runtime: { onMessage: { addListener(fn) { messageListener = fn; } } },
+            runtime: {
+                id: EXTENSION_ID,
+                getURL: (path = '') => `chrome-extension://${EXTENSION_ID}/${path}`,
+                onMessage: { addListener(fn) { messageListener = fn; } },
+            },
             webNavigation: {
                 ...Object.fromEntries(['onCommitted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated']
                     .map(name => [name, { addListener(fn) { navigationListeners.push(fn); } }])),
@@ -173,6 +183,8 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
                 onRemoved: { addListener(fn) { tabListeners.removed.push(fn); } },
                 // A web page and a chrome:// page, which has no content.js to answer.
                 query: async () => [{ id: 1 }, { id: 99 }],
+                /** Every tab is on `tabUrl`. */
+                get: async (tabId) => ({ id: tabId, url: tabUrl }),
                 sendMessage: async (tabId, message) => {
                     if (tabId === 99) throw new Error('Could not establish connection. Receiving end does not exist.');
                     announced.push({ tabId, ...message });
@@ -180,9 +192,11 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
             },
             storage: {
                 session: {
-                    get: async (key) => (key in storage ? { [key]: JSON.parse(storage[key]) } : {}),
+                    get: async (key) => (key === null
+                        ? Object.fromEntries(Object.entries(storage).map(([k, v]) => [k, JSON.parse(v)]))
+                        : key in storage ? { [key]: JSON.parse(storage[key]) } : {}),
                     set: async (items) => { for (const [key, value] of Object.entries(items)) storage[key] = JSON.stringify(value); },
-                    remove: async (key) => { delete storage[key]; },
+                    remove: async (keys) => { for (const key of [].concat(keys)) delete storage[key]; },
                 },
             },
         },
@@ -219,11 +233,17 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
         /** The history moves POSTed to the backend, in order. */
         historyReports: () => requests.filter(r => r.url.endsWith('/history-info')).map(r => r.body.direction),
         /** Play pressed with `tabId` in front: the popup tells background.js. */
-        startSession: (tabId) => messageListener({ type: 'EYENAV_SESSION_STARTED', tabId }, {}, () => {}),
+        startSession: (tabId) => messageListener({ type: 'EYENAV_SESSION_STARTED', tabId }, POPUP, () => {}),
         /** Stop pressed: the popup or side panel tells background.js. */
-        stopSession: () => messageListener({ type: 'EYENAV_SESSION_STOPPED' }, {}, () => {}),
+        stopSession: () => messageListener({ type: 'EYENAV_SESSION_STOPPED' }, POPUP, () => {}),
         /** A popup or side panel passing on what /status just said. */
-        followStatus: (active) => messageListener({ type: 'EYENAV_RECORDING_STATE', recording: active }, {}, () => {}),
+        followStatus: (active) => messageListener({ type: 'EYENAV_RECORDING_STATE', recording: active }, POPUP, () => {}),
+        /** Any message, from `sender`. */
+        send: (message, sender) => messageListener(message, sender, () => {}),
+        /** The addresses kept for each tab, by tab id. */
+        tabHistories: () => Object.fromEntries(Object.entries(storage)
+            .filter(([key]) => key.startsWith('eyenav-tab-history-'))
+            .map(([key, value]) => [key.replace('eyenav-tab-history-', ''), JSON.parse(value)])),
         /** A page asking whether a session is recording, as content.js does when it loads. */
         askRecording: () => new Promise((resolve) => {
             messageListener({ type: 'EYENAV_GET_RECORDING' }, { tab: { id: 1 } }, resolve);
@@ -395,6 +415,6 @@ function makeDriver(log, { renderAfterCalls = 0, size, visibility, box } = {}) {
 const names = (log) => log.map(entry => entry[0]);
 
 module.exports = {
-    read, flush, plain, makeClock, loadContentScript, loadBackground, loadPanel, registerFakeElement,
+    read, flush, plain, makeClock, loadContentScript, loadBackground, POPUP, WEB_PAGE, loadPanel, registerFakeElement,
     loadSteps, loadStepsWithPage, makeElement, makeDriver, names,
 };

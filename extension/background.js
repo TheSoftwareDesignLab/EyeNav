@@ -90,6 +90,7 @@ function followStatus(active) {
 function setRecording(value) {
   recording = value;
   chrome.storage.session.set({ [RECORDING_KEY]: value });
+  if (!value) forgetTabHistories();
   chrome.tabs.query({}).then((tabs) => tabs.forEach((tab) => {
     // A tab where content.js doesn't run (chrome://, the Web Store) can't answer.
     chrome.tabs.sendMessage(tab.id, { type: EYENAV_MESSAGE_TYPES.RECORDING_CHANGED, recording: value })
@@ -134,7 +135,27 @@ function postReport(message, sendResponse) {
     .catch((error) => sendResponse({ success: false, error: String(error && error.message || error) }));
 }
 
+// The messages that turn recording on or off, which only the popup and the
+// side panel send.
+const FROM_EXTENSION_PAGES_ONLY = new Set([
+  EYENAV_MESSAGE_TYPES.SESSION_STARTED, EYENAV_MESSAGE_TYPES.SESSION_STOPPED, EYENAV_MESSAGE_TYPES.RECORDING_STATE,
+]);
+
+/**
+ * Whether a message comes from one of this extension's own pages (popup,
+ * side panel). content.js is this extension too, but it runs inside web
+ * pages: its sender's url is the page's, so a page that got content.js to
+ * send one of these couldn't start or stop a recording.
+ * @param {chrome.runtime.MessageSender} sender
+ */
+function fromExtensionPage(sender) {
+  return Boolean(sender && sender.id === chrome.runtime.id &&
+    typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL('')));
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message && FROM_EXTENSION_PAGES_ONLY.has(message.type) && !fromExtensionPage(sender)) return false;
+
   if (message && message.type === EYENAV_MESSAGE_TYPES.PAGE_MOVED) {
     if (sender.tab) pageMovedAt.set(sender.tab.id, Date.now());
     return false;
@@ -142,7 +163,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.type === EYENAV_MESSAGE_TYPES.SESSION_STARTED) {
     playedAt = Date.now();
     setRecording(true);
-    if (typeof message.tabId === 'number') startSessionTabs(message.tabId);
+    if (typeof message.tabId === 'number') {
+      startSessionTabs(message.tabId);
+      startTabHistory(message.tabId);
+    }
     return false;
   }
   if (message && message.type === EYENAV_MESSAGE_TYPES.SESSION_STOPPED) {
@@ -174,10 +198,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // list of visited addresses is kept to tell. content.js says when the page
 // made the move itself (history.back() from its own "Back" button), which
 // the recorded click that ran it already replays.
+//
+// The lists are only kept while a session records: they start at Play with
+// the address the session starts on, which the replay starts on too, and are
+// forgotten at Stop. Nothing about the tabs is kept outside a session.
 
 // chrome.storage.session keeps the lists while Chrome stops and restarts this
 // worker between events, as it does after a few idle seconds.
 const TAB_HISTORY_KEY = 'eyenav-tab-history-';
+
+// Addresses kept per tab: a Back or Forward further than this many pages in
+// one move is not told apart.
+const MAX_TAB_HISTORY = 50;
 
 // How long after content.js says the page moved by itself that move is
 // expected to reach the browser.
@@ -198,10 +230,38 @@ function writeTabHistory(tabId, history) {
   return chrome.storage.session.set({ [TAB_HISTORY_KEY + tabId]: history });
 }
 
+/** Runs `task` after the tab's earlier navigations are handled, one at a time. */
+function queueTabHistory(tabId, task) {
+  const queued = (tabQueues.get(tabId) || Promise.resolve())
+    .then(task)
+    .catch((error) => console.error('EyeNav: could not follow a navigation:', error));
+  tabQueues.set(tabId, queued);
+  return queued;
+}
+
+/** Play: the tab's list starts at the page the session starts on. */
+function startTabHistory(tabId) {
+  return queueTabHistory(tabId, async () => {
+    const tab = await chrome.tabs.get(tabId);
+    await writeTabHistory(tabId, { urls: tab.url ? [tab.url] : [], index: tab.url ? 0 : -1 });
+  });
+}
+
+/** Stop: every tab's list is forgotten. */
+async function forgetTabHistories() {
+  try {
+    const stored = await chrome.storage.session.get(null);
+    const keys = Object.keys(stored).filter((key) => key.startsWith(TAB_HISTORY_KEY));
+    if (keys.length) await chrome.storage.session.remove(keys);
+  } catch (error) {
+    console.error('EyeNav: could not forget the tabs\' addresses:', error);
+  }
+}
+
 /**
  * How many entries a move back or forward to `url` went: negative back,
  * positive forward, to the nearest entry with that address. One step back
- * if it isn't in the list (visited before the extension was watching).
+ * if it isn't in the list (visited before the session started).
  */
 function historyMove(history, url) {
   for (let distance = 1; distance <= history.urls.length; distance++) {
@@ -223,12 +283,13 @@ function reportToBackend(endpoint, data) {
  * @param {Object} details - a chrome.webNavigation event's details
  */
 async function recordHistoryNavigation(details) {
+  if (!(await isRecording())) return;
   const history = await readTabHistory(details.tabId);
   const qualifiers = details.transitionQualifiers || [];
 
   if (!qualifiers.includes('forward_back')) {
     if (details.transitionType !== 'reload') {
-      history.urls = history.urls.slice(0, history.index + 1).concat(details.url);
+      history.urls = history.urls.slice(0, history.index + 1).concat(details.url).slice(-MAX_TAB_HISTORY);
       history.index = history.urls.length - 1;
     }
     return writeTabHistory(details.tabId, history);
@@ -259,11 +320,7 @@ async function recordHistoryNavigation(details) {
 
 function handleHistoryNavigation(details) {
   if (details.frameId !== 0) return Promise.resolve();
-  const queued = (tabQueues.get(details.tabId) || Promise.resolve())
-    .then(() => recordHistoryNavigation(details))
-    .catch((error) => console.error('EyeNav: could not follow a navigation:', error));
-  tabQueues.set(details.tabId, queued);
-  return queued;
+  return queueTabHistory(details.tabId, () => recordHistoryNavigation(details));
 }
 
 // Navigations to another document, and within one (a single-page app's

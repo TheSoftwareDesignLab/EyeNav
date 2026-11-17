@@ -183,19 +183,38 @@ function trackPasswordType(element) {
 }
 
 /**
+ * The autocomplete tokens a page puts on a field that holds a secret which is
+ * not in a type="password" field: a payment card's number, security code,
+ * expiry and holder (cc-*), a code sent to the user to sign in
+ * (one-time-code), and a password in a field of another type. The attribute
+ * can hold several tokens ("billing cc-number"), so each one is checked.
+ * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill
+ */
+const SECRET_AUTOCOMPLETE = /^(cc-.+|one-time-code|current-password|new-password)$/;
+
+/**
+ * @param {HTMLElement} element
+ * @returns {boolean} whether the page marks the field as holding a secret
+ */
+function holdsSecret(element) {
+    const tokens = (element.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    return tokens.some(token => SECRET_AUTOCOMPLETE.test(token));
+}
+
+/**
  * Check if an element is a text field EyeNav should record typed values for.
- * Password fields are deliberately excluded so credentials never end up in
- * a plaintext .feature file.
+ * Password fields, and fields holding another secret (see holdsSecret), are
+ * deliberately excluded so it never ends up in a plaintext .feature file.
  * @param {HTMLElement} element
  * @returns {boolean}
  */
 function isTextInput(element) {
     if (passwordFields.has(element)) return false;
     const tag = element.tagName.toLowerCase();
-    if (tag === 'textarea') return true;
+    if (tag === 'textarea') return !holdsSecret(element);
     if (tag === 'input') {
         const type = (element.getAttribute('type') || 'text').toLowerCase();
-        return ['text', 'search', 'email', 'url', 'tel', 'number'].includes(type);
+        return ['text', 'search', 'email', 'url', 'tel', 'number'].includes(type) && !holdsSecret(element);
     }
     return false;
 }
@@ -208,7 +227,8 @@ function isTextInput(element) {
 function handleInputCommit(event) {
     const element = event.target;
     const isSelect = element.tagName && element.tagName.toLowerCase() === 'select';
-    if (!isRecording() || (!isSelect && !isTextInput(element))) return;
+    // A card's expiry month or year is often a <select>.
+    if (!isRecording() || (isSelect ? holdsSecret(element) : !isTextInput(element))) return;
 
     flushPendingReports();
 

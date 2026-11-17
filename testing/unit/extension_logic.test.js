@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-    flush, plain, loadContentScript, loadBackground, loadPanel, loadSteps, loadStepsWithPage, makeDriver, makeElement, names, registerFakeElement,
+    flush, plain, loadContentScript, loadBackground, POPUP, WEB_PAGE, loadPanel, loadSteps, loadStepsWithPage, makeDriver, makeElement, names, registerFakeElement,
 } = require('./support');
 
 // ---------------------------------------------------------------- content.js
@@ -167,7 +167,7 @@ function fakeInput(type, props = {}) {
     const input = registerFakeElement({
         nodeType: 1, tagName: 'INPUT', id: `input-${++inputCount}`, type, value: '', defaultValue: '',
         parentNode: null, style: {},
-        getAttribute: (name) => (name === 'type' ? input.type : null),
+        getAttribute: (name) => ({ type: input.type, autocomplete: input.autocomplete }[name] ?? null),
         hasAttribute: () => false,
         addEventListener() {},
         querySelectorAll: () => [],
@@ -247,6 +247,51 @@ test('password fields are followed before Play too', async () => {
     assertNothingTypedWasReported(page);
 });
 
+// A card's details, a sign-in code, or a password in a field that is not
+// type="password" are marked by the page's autocomplete attribute.
+
+test('what is typed into a field the page marks as a card, a sign-in code or a password is not reported', async () => {
+    for (const [type, autocomplete] of [
+        ['text', 'cc-number'], ['tel', 'billing cc-csc'], ['text', 'section-pago CC-EXP'], ['text', 'cc-name'],
+        ['number', 'one-time-code'], ['text', 'current-password'], ['email', 'new-password'],
+    ]) {
+        const field = fakeInput(type, { value: SECRET, autocomplete });
+        const page = loadContentScript({ pageInputs: [field] });
+        await commitEveryWay(page, field);
+        assertNothingTypedWasReported(page);
+    }
+});
+
+test('a textarea marked as a secret is not reported either', async () => {
+    const field = fakeInput(undefined, { tagName: 'TEXTAREA', value: SECRET, autocomplete: 'one-time-code' });
+    const page = loadContentScript();
+    await commitEveryWay(page, field);
+    assertNothingTypedWasReported(page);
+});
+
+test("the option chosen in a card's <select> is not reported", async () => {
+    const select = registerFakeElement({
+        nodeType: 1, tagName: 'SELECT', id: 'mes', multiple: false, selectedOptions: [{ text: '12' }], parentNode: null,
+        getAttribute: (name) => (name === 'autocomplete' ? 'cc-exp-month' : null),
+    });
+    const page = loadContentScript();
+    page.sandbox.__select = select;
+    page.run('handleInputCommit({ target: __select })');
+    await flush();
+    assert.deepEqual(page.endpoints(), []);
+});
+
+test('fields with an autocomplete that is not a secret are still reported', async () => {
+    for (const autocomplete of ['email', 'shipping street-address', 'off', 'cc', 'username webauthn']) {
+        const field = fakeInput('text', { value: 'Calle 1', autocomplete });
+        const page = loadContentScript({ pageInputs: [field] });
+        page.sandbox.__field = field;
+        page.run('handleInputCommit({ target: __field })');
+        await flush();
+        assert.deepEqual(page.endpoints(), ['/input-info'], autocomplete);
+    }
+});
+
 test('the page is only watched for type changes, so a class or style change does not walk it', () => {
     const page = loadContentScript();
     assert.deepEqual(plain(page.observerOptions()),
@@ -321,6 +366,23 @@ test('Play and Stop decide what is sent, without asking the backend, and every p
         { tabId: 1, type: 'EYENAV_RECORDING_CHANGED', recording: true },
         { tabId: 1, type: 'EYENAV_RECORDING_CHANGED', recording: false },
     ]);
+});
+
+test('a web page cannot start, stop or turn on a recording, even through content.js', async () => {
+    const background = loadBackground({ sessionActive: false });
+    background.send({ type: 'EYENAV_SESSION_STARTED', tabId: 1 }, WEB_PAGE);
+    background.send({ type: 'EYENAV_RECORDING_STATE', recording: true }, WEB_PAGE);
+    // Another extension, or a sender Chrome gives no url.
+    background.send({ type: 'EYENAV_SESSION_STARTED', tabId: 1 }, { id: 'other-extension', url: 'chrome-extension://other-extension/x.html' });
+    background.send({ type: 'EYENAV_SESSION_STARTED', tabId: 1 }, { id: POPUP.id });
+    await background.report('/tag-info');
+    assert.deepEqual(paths(background), ['/status']);
+    assert.deepEqual(background.storage['eyenav-session-tabs'], undefined);
+
+    background.startSession(1);
+    background.send({ type: 'EYENAV_SESSION_STOPPED' }, WEB_PAGE);
+    await background.report('/tag-info');
+    assert.deepEqual(paths(background), ['/status', '/tag-info']);
 });
 
 test("what a popup or side panel reads from /status turns recording on or off, and leaves the session's tabs alone", async () => {
