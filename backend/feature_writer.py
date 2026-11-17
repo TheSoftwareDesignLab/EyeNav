@@ -72,8 +72,8 @@ def to_gherkin_step(event):
             return (f'\tAnd I scroll until I can see the element with xpath "{target}"\n'
                     f'\tAnd I click on tag with xpath "{target}"{at}')
         # No usable target at all (a malformed event, or getXPath() couldn't
-        # resolve one) - nothing to replay, so skip the step instead of
-        # crashing on escape_gherkin_string(None) the way this used to.
+        # resolve one) - nothing to replay, so the step is skipped instead of
+        # crashing on escape_gherkin_string(None).
         return None
 
     if event.type == "input":

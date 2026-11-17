@@ -31,10 +31,10 @@ CAPTURE_MODE_CAPTURERS = {
 def _guarded(name, target):
     """
     Wraps a capturer's entry point so an exception ends up on the session
-    instead of only killing the thread. A capturer failing after start_session
-    returned (Vosk can't load the language, no microphone permission, the
-    eye tracker raises) used to leave /status reporting a healthy running
-    session that was recording nothing, with no trace anywhere.
+    instead of only killing the thread. Otherwise a capturer failing after
+    start_session returned (Vosk can't load the language, no microphone
+    permission, the eye tracker raises) would leave /status reporting a
+    healthy running session that records nothing, with no trace anywhere.
     """
     def run(session):
         try:
@@ -170,14 +170,13 @@ def _snapshot_active_session():
     """
     Returns the active Session (if one is genuinely running) as a single
     local reference, instead of re-reading the _active_session global
-    multiple times across separate statements. is_session_active() and
-    get_active_capture_mode() used to each
-    read _active_session two or three times (once to check it's not None,
-    again to read .state, again to read whatever field they needed) with no
-    lock - on Flask's threaded dev server, a concurrent stop_session() could
-    set _active_session = None in the gap between two of those reads, and
-    the next one would raise AttributeError: 'NoneType' object has no
-    attribute '...', turning a routine GET /status into an unhandled 500.
+    multiple times across separate statements. Reading it two or three
+    times (once to check it's not None, again to read .state, again to read
+    whatever field is needed) with no lock is unsafe on Flask's threaded dev
+    server: a concurrent stop_session() can set _active_session = None in
+    the gap between two of those reads, and the next one raises
+    AttributeError: 'NoneType' object has no attribute '...', turning a
+    routine GET /status into an unhandled 500.
     Taking one snapshot up front closes that window: once we have a
     reference to the Session object, it stays a valid object regardless of
     what the _active_session global is reassigned to afterward.
@@ -199,11 +198,11 @@ def get_active_capture_mode():
 def get_status():
     """
     Everything GET /status reports, derived from ONE snapshot of the active
-    session. The route used to call is_session_active(), the errors getter,
-    is_session_active() again and get_active_capture_mode() separately, each
-    taking its own snapshot - a /stop landing between two of them produced
-    combinations like sessionActive:true with captureMode:null, and the panel
-    keys its whole state on those two fields together.
+    session. Separate calls (is_session_active(), the errors getter,
+    get_active_capture_mode()) each take their own snapshot, and a /stop
+    landing between two of them would produce combinations like
+    sessionActive:true with captureMode:null - the panel keys its whole
+    state on those two fields together.
 
     Errors are the active session's while one is running (recording-time
     failures such as a step that failed to write, accumulated by

@@ -140,7 +140,7 @@ function stepsFrom(ancestor, element) {
     return steps;
 }
 
-/** The full positional path from /html - what every locator used to be, now the last resort. */
+/** The full positional path from /html: the last resort, since anything added above the element shifts it. */
 function absoluteXPath(element) {
     const steps = [];
     for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentNode) {
@@ -167,8 +167,8 @@ function isRendered(element) {
  * Whether `xpath` finds `element` and nothing else. The replay acts on the
  * first visible match of an xpath, so copies the page keeps hidden don't
  * count against a visible element: many sites repeat a link in a copy that
- * only shows on a phone, and counting it pushed such links down to a long
- * positional path. Anything else the xpath matches could be acted on
+ * only shows on a phone, and counting it would push such links down to a
+ * long positional path. Anything else the xpath matches could be acted on
  * instead, so it has to match nothing else that is visible.
  * @param {string} xpath
  * @param {Element} element
@@ -435,7 +435,7 @@ function clickOffset(element, event) {
  * identifies it best (getXPath). An element inside a shadow root gets a
  * shadow selector instead (XPath can't reach into one), built from the
  * element itself or from its nearest ancestor with something stable. Only if
- * nothing up to its host has, the click falls back to the host, as before.
+ * nothing up to its host has, the click falls back to the host.
  * A click on something that isn't a control also says where it landed
  * (clickOffset).
  * @param {Element} element

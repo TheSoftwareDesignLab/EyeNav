@@ -17,18 +17,18 @@ import session_recorder
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = Flask(__name__)
-# CORS is limited to the extension's own origin (see security.py). It used to
-# allow every origin, which let any website the user visits preflight and then
-# call /start, /stop and the capture routes on this loopback server.
+# CORS is limited to the extension's own origin (see security.py): allowing
+# every origin would let any website the user visits preflight and then call
+# /start, /stop and the capture routes on this loopback server.
 # allow_private_network=True is still needed: Chrome's Private Network Access
 # policy otherwise answers the extension's preflight with
 # Access-Control-Allow-Private-Network: false.
 CORS(app, origins=[security.EXTENSION_ORIGIN], allow_private_network=True)
 
 # Every request this backend accepts is a few small JSON fields. Without a
-# cap, one POST of any size was parsed into memory and its text written to
-# both the .jsonl and the .feature (a 20 MB body was accepted and written
-# out twice), so any caller could fill the disk or memory.
+# cap, a POST of any size would be parsed into memory and its text written
+# twice, to the .jsonl and to the .feature, so any caller could fill the disk
+# or memory.
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 # Longest value kept for any single captured field (typed text, id, xpath,
@@ -66,8 +66,8 @@ def _require_json_object():
     is a valid, non-None result here - it's falsy in Python but a perfectly
     parseable request with no fields set, which callers may legitimately
     reject on their own (e.g. /start requiring pageName/pageUrl) without
-    this helper misreporting it as "not JSON" like the old `if not data`
-    check did.
+    this helper misreporting it as "not JSON", as an `if not data` check
+    would.
     @return: the parsed dict, or None if the body isn't a JSON object
     """
     data = request.get_json(silent=True)
@@ -77,10 +77,8 @@ def _require_json_object():
 def _json_object_or_400():
     """
     Wraps _require_json_object() with the 400 response every POST route below
-    needs when the body isn't a JSON object - previously each of the 3 routes
-    duplicated the same "check for None, return the same error tuple" guard
-    clause, so a future change to that error's wording or status code had to
-    be made in three places in lockstep.
+    needs when the body isn't a JSON object, so that error's wording and
+    status code live in one place instead of in a guard clause per route.
     @return: (data, None) on success, or (None, response) to return as-is
     """
     data = _require_json_object()
@@ -160,9 +158,9 @@ def status():
         "status": "Server is running",
         "sessionActive": snapshot["sessionActive"],
         "captureMode": snapshot["captureMode"],
-        # Previously a session with recording failures (a step that failed
-        # to write, etc.) looked identical to a healthy one from here - the
-        # only trace was a backend log line nobody watching /status would see.
+        # Without these, a session with recording failures (a step that
+        # failed to write, etc.) would look identical to a healthy one from
+        # here - the only trace a backend log line nobody watching /status sees.
         "hasErrors": bool(errors),
         "errorCount": len(errors),
         # The actual messages, not just a count - a bare "hasErrors: true"
@@ -214,7 +212,7 @@ def start_tracking():
         return jsonify({"status": str(error)}), 400
     except OSError as error:
         # create_session writing the .feature file (disk full, read-only dir):
-        # without this it was an HTML 500 the extension can't parse.
+        # without this it would be an HTML 500 the extension can't parse.
         return jsonify({"status": f"Failed to create the session files: {error}"}), 500
 
     return jsonify({"status": f"Eye tracking and voice control started in {language}"}), 200

@@ -9,7 +9,7 @@ import re
 #
 # Pinned to EyeNav's own id, not any chrome-extension:// origin: every other
 # extension the user has installed can reach loopback too, and accepting all
-# of them let any of those start/stop recordings or listen to the voice
+# of them would let any of those start/stop recordings or listen to the voice
 # transcription. The id is stable because manifest.json carries a "key" (an
 # unpacked extension's id is derived from it); if that key changes, this id
 # has to change with it. EYENAV_EXTENSION_ID overrides it, e.g. for a build

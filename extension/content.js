@@ -78,8 +78,8 @@ function sendToBackground(endpoint, data) {
             }
             // `success` only says the relay reached the backend; `ok` says
             // the backend accepted it. Without this check a 400/500 (a
-            // rejected event) was logged as "info received" and the step
-            // silently never made it into the .feature.
+            // rejected event) would pass for accepted, and the step would
+            // silently never make it into the .feature.
             if (response.ok === false) {
                 reject(new Error(`Backend rejected ${endpoint}: ${(response.data && response.data.status) || 'unknown reason'}`));
                 return;
@@ -154,9 +154,9 @@ function handleClick(event) {
     flushPendingReports();
     commitFocusedField(element);
 
-    // Only what the backend turns into a step (see locator.js). textContent
-    // used to be sent too (and ignored there): a click on <body> or a large
-    // container posted the whole page's text, whatever it contained.
+    // Only what the backend turns into a step (see locator.js), not the
+    // element's text: a click on <body> or a large container would post the
+    // whole page's text, whatever it contained.
     reportEvent('/tag-info', describeClickTarget(element, event));
 }
 
@@ -218,9 +218,9 @@ function handleInputCommit(event) {
     }
 
     // `change` only fires when the value actually changed, so this also
-    // correctly captures the user clearing a field back to empty - an
-    // earlier `if (!value) return` here silently dropped that case. A value
-    // commitFocusedField already reported is not reported again.
+    // captures the user clearing a field back to empty, which a check for an
+    // empty value here would drop. A value commitFocusedField already
+    // reported is not reported again.
     if (reportedValues.get(element) === element.value) return;
     reportFieldValue(element);
 }
@@ -253,8 +253,8 @@ function reportFieldIfChanged(field) {
  * something else, if the field hasn't reported it yet. A field reports its
  * value on `change`, when focus leaves it - but a list of suggestions keeps
  * the focus in the field while one of them is clicked, and that click
- * usually loads another page: `change` never fires, and the typed text was
- * lost, leaving a replay that clicks a suggestion that never appears.
+ * usually loads another page: `change` never fires, and the typed text would
+ * be lost, leaving a replay that clicks a suggestion that never appears.
  * @param {Element} clicked - the element the click is on
  */
 function commitFocusedField(clicked) {
@@ -354,8 +354,8 @@ function createSettledReporter(delayMs, send) {
  * Sends every report still waiting for its gesture to settle. Called before
  * each click, field commit, selection and drop is reported: the wait delays a
  * resize or scroll by up to a few hundred ms, so without this an action made
- * right after one was reported FIRST and the .feature would replay them in the
- * wrong order.
+ * right after one would be reported FIRST and the .feature would replay them
+ * in the wrong order.
  */
 function flushPendingReports() {
     [...pendingReporters].forEach(reporter => reporter.flush());

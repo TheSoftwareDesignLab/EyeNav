@@ -197,10 +197,10 @@ test('an id two elements share is not recorded', { skip }, async () => {
 });
 
 test('a hidden copy of a link (its phone-only version) does not push it to a longer locator', { skip }, async () => {
-    // As on uniandes.edu.co: each section's link twice, the copy for phones
+    // As on real sites: each section's link twice, the copy for phones
     // hidden on a desktop window, and every one labelled "action-button".
-    // Counting the copy made the link's href ambiguous and the click was
-    // recorded with an 18-step positional path instead.
+    // Counting the copy would make the link's href ambiguous and the click
+    // would be recorded with a long positional path instead.
     const section = (id, href, text) => `<div id="${id}"><div><div class="title">
             <a href="${href}" aria-label="action-button">${text}</a>
         </div></div>

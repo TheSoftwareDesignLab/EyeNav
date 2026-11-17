@@ -2,9 +2,8 @@
 // translated, kept separate from panel.js's DEFAULTS since each surface's
 // chooser/notice text is specific to it. Merged under whatever the locale
 // file actually provides (see below), so a locale missing one of these
-// keys degrades to English for just that key instead of an empty element -
-// the same guarantee the old hand-written `strings[key] || 'fallback'`
-// lines gave per element, now expressed once instead of per element.
+// keys degrades to English for just that key instead of an empty element,
+// expressed once instead of a `strings[key] || 'fallback'` per element.
 const POPUP_DEFAULT_STRINGS = {
     'eyenav-choose-mode': 'Hi! How would you like to interact today?',
     'eyenav-mode-eye-voice-title': 'Eye tracking + Voice',
@@ -113,8 +112,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Shared with panel.js's initEyeNavPanel: everything else here has
         // an element id matching its locale key one-to-one, so one generic
-        // pass replaces the nine individual `el.textContent = strings[key]
-        // || 'fallback'` lines this file used to duplicate that logic with.
+        // pass sets them all, instead of an `el.textContent = strings[key]
+        // || 'fallback'` line per element.
         applyEyeNavTranslations(strings);
 
         // If a session is already running, don't show the chooser.

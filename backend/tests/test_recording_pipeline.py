@@ -163,7 +163,7 @@ class FeatureWriterTests(unittest.TestCase):
 
     def test_a_click_is_located_by_its_xpath_alone(self):
         # One locator per click: an href or id the event may still carry
-        # (older payloads did) is not a second one the step depends on.
+        # (an older extension sends them) is not a second one the step depends on.
         step = feature_writer.to_gherkin_step(click_event(href="http://x", id="go", xpath='//a[@href="http://x"]'))
         self.assertEqual(step.split("\n"), [
             '\tAnd I scroll until I can see the element with xpath "//a[@href=\\"http://x\\"]"',
@@ -243,7 +243,7 @@ class RouteTests(RecordingTestCase):
         self.assertEqual((body["sessionActive"], body["captureMode"]), (True, "mouse_keyboard"))
 
     def test_status_never_reports_active_without_a_mode(self):
-        # What a concurrent /stop between several reads used to produce.
+        # What a /stop landing between several separate reads would produce.
         self.start()
         real = session_manager._snapshot_active_session
         reads = {"n": 0}

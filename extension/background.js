@@ -3,9 +3,9 @@
 importScripts('shared/config.js');
 
 // chrome.sidePanel.setPanelBehavior persists per extension independently of
-// this code - an earlier version of this extension set openPanelOnActionClick
-// to true, and removing that code doesn't undo it. This explicitly resets it
-// to false so the toolbar icon opens the popup (see manifest.json's
+// this code: a browser where openPanelOnActionClick was ever set to true keeps
+// it until something sets it back. This explicitly sets it to false so the
+// toolbar icon opens the popup (see manifest.json's
 // action.default_popup), and the side panel only opens when popup.js calls
 // chrome.sidePanel.open() after the user picks eye tracking + voice mode.
 chrome.sidePanel

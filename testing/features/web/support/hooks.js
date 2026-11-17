@@ -26,8 +26,9 @@ async function applyPageSettings(page, config) {
  * window.open - the environment's settings before it loads anything, the way
  * Playwright does for the recording browser: the browser holds each new tab
  * until it has them (Target.setAutoAttach with waitForDebuggerOnStart).
- * Sent once the tab exists, they came too late: its page had already been
- * requested and run with this computer's language, timezone and color scheme.
+ * Sent once the tab exists, they would come too late: its page would already
+ * have been requested and run with this computer's language, timezone and
+ * color scheme.
  * The browser-level DevTools connection does it (puppeteer 13 doesn't
  * report the browser target itself), reached through any tab's session.
  * @param {import('puppeteer-core').Page} anyTab
@@ -57,7 +58,7 @@ async function settleNewTabs(anyTab, config) {
  * that opens becomes the current one, and when the current one closes, the
  * first tab left does. The tab steps (step.js) say when they switch.
  * Without this, going back, going forward or opening a page after a link
- * opened a new tab acted on the first tab.
+ * opened a new tab would act on the first tab.
  * @returns {Promise<{current: () => import('puppeteer-core').Page, select: (page) => void}>}
  */
 async function followTabs(browser) {
@@ -91,8 +92,8 @@ Before(async function() {
 
     // Kraken's "I navigate to page" (driver.url) and the back/forward steps
     // otherwise wait for every resource of the page to finish loading - ads,
-    // analytics, videos - and one slow resource made the step time out on a
-    // page that was long usable. They wait for the document itself instead,
+    // analytics, videos - and one slow resource would make the step time out
+    // on a page that is long usable. They wait for the document itself instead,
     // as the recording environment opens its page; each step after them waits
     // for the element it needs.
     const ready = { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS };

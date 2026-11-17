@@ -87,9 +87,9 @@ def track_gaze(session):
 def prepare_eye_tracking():
     """
     Arms the tracker and clears the previous session's leftovers. Called by
-    session_manager before the capturer thread exists: start_eye_tracking used
-    to set is_tracking = True itself, so a Stop landing before the thread got
-    scheduled was overwritten and the thread then ran forever.
+    session_manager before the capturer thread exists: if start_eye_tracking
+    set is_tracking = True itself, a Stop landing before the thread got
+    scheduled would be overwritten, and the thread would then run forever.
     """
     global is_tracking, previous_position, global_gaze_data
     is_tracking = True

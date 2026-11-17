@@ -47,9 +47,10 @@ const EYENAV_VOICE_LANGUAGE_MAP = { en: 'en-us' };
  * incomplete locale file) is skipped rather than applied - this is the one
  * place that protection needs to live, since it's the actual assignment
  * point both initEyeNavPanel's own locale pass AND popup.js's mode-chooser
- * pass go through; relying on each *caller* to pre-filter (as
- * mergeEyeNavStrings does for popup.js's defaults) left initEyeNavPanel's
- * own pass - which doesn't go through mergeEyeNavStrings at all - unprotected.
+ * pass go through. Leaving it to each *caller* to pre-filter (as
+ * mergeEyeNavStrings does for popup.js's defaults) would leave
+ * initEyeNavPanel's own pass - which doesn't go through mergeEyeNavStrings at
+ * all - unprotected.
  * @param {Object} strings
  */
 function applyEyeNavTranslations(strings) {

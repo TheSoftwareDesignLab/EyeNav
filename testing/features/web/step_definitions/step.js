@@ -174,8 +174,8 @@ async function resolveShadowElement(driver, selector) {
 }
 
 // A click is recorded with one locator, the xpath its scroll step uses too
-// (feature_writer.py). Recordings made before that clicked by href or id
-// instead; these two steps are kept so they still replay.
+// (feature_writer.py). Older recordings click by href or id instead: these
+// two steps keep them replaying.
 Given('I click on tag with href {string}', async function (href) {
     const element = await this.driver.$(`a[href="${href}"]`);
     await waitUntilReady(element);
@@ -231,8 +231,8 @@ async function clickAtOffset(driver, element, x, y) {
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
     const element = await resolveXpathElement(this.driver, xpath);
-    // An <area> recorded before areas counted as links got an offset from
-    // the empty box the browser reports for it, which is no offset at all.
+    // An older recording of an <area> carries an offset from the empty box
+    // the browser reports for it, which is no offset at all.
     if (await isArea(element)) return await clickArea(this.driver, element);
     return await clickAtOffset(this.driver, element, x, y);
 });

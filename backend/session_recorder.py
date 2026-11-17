@@ -23,10 +23,10 @@ class Session:
     transcription_file: str = None
     events_file: str = None
     state: str = "idle"
-    # Recording failures (e.g. a step that failed to write) used to only go
-    # to a log line - is_session_active()/GET /status had no way to know a
-    # session was silently degraded. Accumulated here so main.py's /status
-    # route can surface them instead.
+    # Recording failures (e.g. a step that failed to write). A log line alone
+    # doesn't reach whoever asks GET /status whether a session is silently
+    # degraded, so they're accumulated here for main.py's /status route to
+    # surface.
     errors: list = field(default_factory=list)
 
     def set_state(self, new_state):
@@ -94,9 +94,9 @@ def parse_viewport_dimension(value):
 
 def _feature_header(page_name, page_url, viewport_width=None, viewport_height=None):
     """
-    Builds the initial content of a .feature file: same header and first
-    step main.py used to write, kept identical so replay output doesn't
-    change - plus an optional viewport step, when the caller knows the
+    Builds the initial content of a .feature file: the header and first
+    step every recording starts with, the same in all of them so they replay
+    alike - plus an optional viewport step, when the caller knows the
     page's size at session start, written before navigating so the page
     loads at that size from the first paint. viewport_width/viewport_height
     are expected already-validated (see create_session, the only caller) -

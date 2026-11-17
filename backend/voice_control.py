@@ -225,11 +225,11 @@ def prepare_voice_control():
     """
     Resets everything a session's voice run depends on. Called by
     session_manager from the thread that STARTS the session, before the
-    capturer thread exists - not from inside main(). main() used to set
-    is_voice_recognition_active = True itself, after the (slow) model load: a
-    Stop that arrived during that load set it False and main() then set it
-    back to True, so the thread never exited and the session could not be
-    stopped. Setting it here means a Stop during the load simply wins.
+    capturer thread exists - not from inside main(). If main() set
+    is_voice_recognition_active = True itself, after the (slow) model load, a
+    Stop that arrived during that load would set it False and main() would
+    set it back to True: the thread would never exit and the session couldn't
+    be stopped. Setting it here means a Stop during the load simply wins.
 
     Also clears what the previous session left behind: typing mode left on
     (the next session would start pasting dictation into whatever has focus),

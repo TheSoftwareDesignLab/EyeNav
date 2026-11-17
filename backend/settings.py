@@ -18,8 +18,8 @@ EVENTS_DIRECTORY = os.path.join(_DATA_DIR, "events")
 def _make_private_directory(directory):
     """
     Creates `directory` readable by its owner only, and tightens it - and the
-    recordings already in it - if an earlier version created them 0755/0644,
-    i.e. readable by every other account on a shared machine. makedirs alone
+    recordings already in it - when they exist from before as 0755/0644, i.e.
+    readable by every other account on a shared machine. makedirs alone
     leaves an existing directory's mode untouched.
     """
     os.makedirs(directory, mode=0o700, exist_ok=True)

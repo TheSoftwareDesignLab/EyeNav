@@ -91,7 +91,7 @@ function loadEnvironmentConfig(file = CONFIG_PATH) {
 /**
  * Options for chromium.launchPersistentContext. Extensions only load in a
  * persistent context, and only in Playwright's own Chromium: Google Chrome
- * no longer honours --load-extension.
+ * ignores --load-extension.
  * @param {ReturnType<typeof loadEnvironmentConfig>} config
  * @param {string} [extensionDir]
  */

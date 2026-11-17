@@ -45,7 +45,7 @@ test("the repository's environment.json is valid", () => {
 test('environment.json mistakes are reported, not ignored', () => {
     const valid = { window: { width: 1280, height: 800 }, locale: 'es-CO', timezone: 'America/Bogota', colorScheme: 'dark' };
     assert.deepEqual(loadEnvironmentConfig(writeConfig(valid)), valid);
-    // An environment.json from before colorScheme existed gets Playwright's default.
+    // An environment.json without colorScheme gets Playwright's default.
     const { colorScheme, ...older } = valid;
     assert.equal(loadEnvironmentConfig(writeConfig(older)).colorScheme, 'light');
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, colorScheme: 'auto' })), /"colorScheme"/);
