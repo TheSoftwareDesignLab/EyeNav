@@ -98,13 +98,20 @@ function setRecording(value) {
   }));
 }
 
+// The reports pages send, handled one at a time in the order they arrive.
+// content.js sends each one at once, without waiting for the one before (a
+// click that loads another page would end the page first), and handling one
+// waits on things - whether a session records, the session's tabs - that can
+// take longer for one report than for the next.
+let pageReports = Promise.resolve();
+
 function relayReportToBackend(message, sender, sendResponse) {
   if (!REPORT_ENDPOINTS.has(message.endpoint)) {
     sendResponse({ success: false, error: `Endpoint not allowed: ${message.endpoint}` });
     return;
   }
 
-  isRecording()
+  pageReports = pageReports.then(() => isRecording()
     .then((active) => {
       if (!active) {
         // Not an error: the backend would drop it too. Reported as accepted
@@ -118,15 +125,40 @@ function relayReportToBackend(message, sender, sendResponse) {
       return (tabId === undefined ? Promise.resolve() : actingIn(tabId))
         .then(() => postReport(message, sendResponse));
     })
-    .catch((error) => sendResponse({ success: false, error: String(error && error.message || error) }));
+    .catch((error) => sendResponse({ success: false, error: String(error && error.message || error) })));
 }
 
+// Everything sent to the backend - what pages report, and the Back, Forward
+// and tab steps worked out here - one request at a time, each after the
+// backend answered the one before. The backend handles requests in threads
+// of its own, so two sent together could be written to the .feature in
+// either order.
+let backendRequests = Promise.resolve();
+
+// How long the backend gets to answer one. It answers in milliseconds; one
+// that never answers would otherwise hold every step after it, from every
+// tab, for the rest of the session.
+const BACKEND_TIMEOUT_MS = 5000;
+
 function postToBackend(endpoint, data) {
-  return fetch(`${EYENAV_BACKEND_URL}${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  }).then((response) => response.json().then((body) => ({ ok: response.ok, data: body })));
+  const posted = backendRequests.then(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
+    return fetch(`${EYENAV_BACKEND_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: controller.signal,
+    })
+      .then((response) => response.json().then((body) => ({ ok: response.ok, data: body })))
+      .catch((error) => {
+        if (controller.signal.aborted) throw new Error(`The backend did not answer ${endpoint} in ${BACKEND_TIMEOUT_MS / 1000} s`);
+        throw error;
+      })
+      .finally(() => clearTimeout(timer));
+  });
+  backendRequests = posted.catch(() => {});
+  return posted;
 }
 
 function postReport(message, sendResponse) {

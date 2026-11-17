@@ -65,6 +65,8 @@ const fakeDocumentLookups = {
     querySelector: registeredById,
 };
 
+// relayResponse: what background.js answers each report with, or 'never'
+// (the page is gone before any answer comes).
 // pageInputs: the <input>s already on the page when content.js starts.
 // recording: what background.js answers when the page asks whether a session
 // is recording - true, false, or 'later' to answer with answerRecording().
@@ -102,7 +104,7 @@ function loadContentScript({ relayResponse = { success: true, ok: true, data: {}
                         return;
                     }
                     sent.push(message);
-                    if (callback) callback(relayResponse);
+                    if (callback && relayResponse !== 'never') callback(relayResponse);
                 },
                 onMessage: { addListener(fn) { messageListeners.push(fn); } },
             },
@@ -156,8 +158,12 @@ const WEB_PAGE = { id: EXTENSION_ID, url: 'https://example.com/', tab: { id: 1 }
  * chrome.storage.session: pass the same one to a second loadBackground to
  * play Chrome stopping and restarting the worker.
  */
-function loadBackground({ sessionActive = true, storage = {}, backendDown = false, tabUrl = '/inicio' } = {}) {
+// held: endpoints the fake backend only answers when the test calls
+// answer(endpoint) - or never, as a backend that hangs.
+function loadBackground({ sessionActive = true, storage = {}, backendDown = false, tabUrl = '/inicio', held = [] } = {}) {
     const requests = [];
+    const waitingAnswers = new Map();
+    const clock = makeClock();
     const announced = [];
     let messageListener = null;
     const navigationListeners = [];
@@ -204,8 +210,18 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
             requests.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined });
             if (backendDown) return Promise.reject(new TypeError('Failed to fetch'));
             const body = url.endsWith('/status') ? { sessionActive } : { status: 'received' };
-            return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+            const response = { ok: true, json: () => Promise.resolve(body) };
+            const endpoint = url.replace(/^.*\/\/[^/]+/, '');
+            if (!held.includes(endpoint)) return Promise.resolve(response);
+            return new Promise((resolve, reject) => {
+                waitingAnswers.set(endpoint, () => resolve(response));
+                // As a real fetch does when its signal is aborted.
+                if (options.signal) options.signal.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
+            });
         },
+        AbortController,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
         Date: { now: () => now },
         console,
     };
@@ -218,7 +234,9 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
         storage,
         /** What every page was told about Play and Stop. */
         announced,
-        advance: (ms) => { now += ms; },
+        advance: (ms) => { now += ms; clock.advance(ms); },
+        /** The fake backend answering a request to `endpoint` it was holding (see held). */
+        answer: (endpoint) => waitingAnswers.get(endpoint)(),
         report: (endpoint) => new Promise((resolve) => {
             messageListener({ type: 'EYENAV_REPORT', endpoint, data: {} }, {}, resolve);
         }),

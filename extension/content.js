@@ -31,22 +31,12 @@ chrome.runtime.onMessage.addListener((message) => {
     return false;
 });
 
-// Chains every POST onto the previous one, so requests always reach the
-// backend in the order they happened in the DOM. Without this, a field
-// commit (`change`) and a click fired moments apart are two independent,
-// unawaited fetches - on Flask's threaded dev server nothing guarantees the
-// one that happened first is also the one the server finishes handling
-// first, so interaction_logger (which writes steps in arrival order) could
-// end up recording the click before the input that preceded it.
-let reportQueue = Promise.resolve();
-
-// How long a single report gets before it's given up on. Without this, one
-// that never settles (background service worker not responding, a dropped
-// connection, anything that leaves it neither resolving nor rejecting)
-// would leave every request chained after it - i.e. every interaction for
-// the rest of the page's life - waiting forever and never reaching the
-// backend, with nothing in the console to explain why.
-const REPORT_TIMEOUT_MS = 5000;
+// How long a report's answer is waited for before the failure is logged, so
+// one that never comes (background service worker not responding, a dropped
+// connection) leaves a trace in the console. background.js sends the reports
+// to the backend one at a time and gives each up after BACKEND_TIMEOUT_MS,
+// so a report can wait behind a few others: this is longer than that.
+const REPORT_TIMEOUT_MS = 30000;
 
 /**
  * Asks the background service worker to POST to the backend on this page's
@@ -93,14 +83,18 @@ function sendToBackground(endpoint, data) {
  * Report a captured interaction to the backend, through background.js. Only
  * a failure is logged, and without the data: the page's console must not
  * show what the user typed.
+ * Sent at once, without waiting for the answer to the one before: a click
+ * that loads another page (a search suggestion, right after the text typed
+ * for it is reported) ends this page, and with it anything still waiting
+ * here. background.js keeps the reports in the order they arrive and sends
+ * them to the backend one at a time, so the steps are written in the order
+ * they happened.
  * @param {string} endpoint - path under EYENAV_BACKEND_URL (see shared/config.js)
  * @param {Object} data - the interaction's payload
  */
 function reportEvent(endpoint, data) {
-    reportQueue = reportQueue
-        .then(() => sendToBackground(endpoint, data))
+    return sendToBackground(endpoint, data)
         .catch(error => console.error(`EyeNav: could not record ${endpoint}:`, error.message));
-    return reportQueue;
 }
 
 /**

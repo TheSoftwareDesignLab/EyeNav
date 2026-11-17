@@ -119,6 +119,21 @@ test('text typed into a field that keeps the focus is reported before a click on
     assert.equal(page.sent[0].data.text, 'hola');
 });
 
+test('a click on a suggestion is sent with the text typed before it, without waiting for any answer', async () => {
+    // The click loads another page, which ends this one before background.js
+    // answers: a report waiting here for the one before would be lost.
+    const page = loadContentScript({ relayResponse: 'never' });
+    page.document.activeElement = registerFakeElement({
+        nodeType: 1, tagName: 'INPUT', id: 'buscar', value: 'Ing', defaultValue: '', parentNode: null,
+        getAttribute: (name) => (name === 'type' ? 'search' : null),
+    });
+    page.sandbox.__suggestion = registerFakeElement({ nodeType: 1, tagName: 'A', id: 'sugerencia', parentNode: null, getAttribute: () => null });
+
+    page.run('handleClick({ target: __suggestion })');
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/input-info', '/tag-info']);
+});
+
 test('a click while the focused field has nothing new to report reports only the click', async () => {
     const page = loadContentScript();
     page.document.activeElement = registerFakeElement({
@@ -344,6 +359,40 @@ test('a worker that does not know whether a session is recording asks the backen
     const restarted = loadBackground({ sessionActive: false, storage: background.storage });
     await restarted.report('/tag-info');
     assert.deepEqual(paths(restarted), ['/tag-info']);
+});
+
+// Lets background.js finish what it queued.
+const settle = async () => { for (let i = 0; i < 30; i++) await flush(); };
+const posted = (background) => paths(background).filter(path => path !== '/status');
+
+test('reports reach the backend one at a time, in the order they arrived, even if the first is slow to answer', async () => {
+    const background = loadBackground({ held: ['/input-info'] });
+    const typed = background.report('/input-info');
+    const clicked = background.report('/tag-info');
+    await settle();
+    assert.deepEqual(posted(background), ['/input-info']);   // the click waits for the text's answer
+
+    background.answer('/input-info');
+    await settle();
+    assert.deepEqual(posted(background), ['/input-info', '/tag-info']);
+    assert.equal((await typed).ok, true);
+    assert.equal((await clicked).ok, true);
+});
+
+test('a backend that never answers a report holds the ones after it only 5 s, and the page is told', async () => {
+    const background = loadBackground({ held: ['/input-info'] });
+    const typed = background.report('/input-info');
+    const clicked = background.report('/tag-info');
+    await settle();
+    assert.deepEqual(posted(background), ['/input-info']);
+
+    background.advance(5000);
+    await settle();
+    assert.deepEqual(posted(background), ['/input-info', '/tag-info']);
+    const unanswered = await typed;
+    assert.equal(unanswered.success, false);
+    assert.match(unanswered.error, /did not answer \/input-info in 5 s/);
+    assert.equal((await clicked).ok, true);
 });
 
 test('a backend that does not answer has no session recording', async () => {

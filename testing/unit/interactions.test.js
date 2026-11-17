@@ -385,6 +385,19 @@ test("the page's own history.back(), reloads, links and frames are not recorded 
     assert.deepEqual(background.historyReports(), ['forward']);
 });
 
+test("the browser's Back after a click that loaded a page reaches the backend after that click, however slow its answer", async () => {
+    const background = loadBackground({ held: ['/tag-info'] });
+    for (const url of ['/inicio', '/eventos']) await background.navigate(url);
+    background.reportFrom(1, '/tag-info');                            // a click, still unanswered
+    background.navigate('/inicio', { backForward: true });            // then Back
+    for (let i = 0; i < 30; i++) await flush();
+    assert.deepEqual(background.steps(), ['/tag-info']);
+
+    background.answer('/tag-info');
+    for (let i = 0; i < 30; i++) await flush();
+    assert.deepEqual(background.steps(), ['/tag-info', '/history-info']);
+});
+
 test('which way the tab went is still known after Chrome restarts the background worker', async () => {
     const before = loadBackground();
     for (const url of ['/inicio', '/documento.pdf']) await before.navigate(url);
