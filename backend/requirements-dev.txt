@@ -1,0 +1,3 @@
+# For working on the backend, on top of requirements.txt: the linter.
+# The tests need nothing more (they use unittest).
+ruff==0.17.4

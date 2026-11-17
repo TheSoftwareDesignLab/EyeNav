@@ -1,6 +1,5 @@
 from geventwebsocket import WebSocketServer, WebSocketApplication, Resource
 import threading
-import time
 import queue
 
 import security
@@ -20,22 +19,14 @@ class WebSocketApp(WebSocketApplication):
         print("INFO: New WebSocket connection established")
     
     def on_message(self, message):
-        if message:
-            self.ws.send(f"Echo: {message}")
+        # The panel only listens. Whatever a client sends is ignored, instead
+        # of sent back, which WebSocketApplication does by default.
+        pass
 
     def on_close(self, reason):
         print("INFO: WebSocket connection closed")
         if self.ws in connected_clients:
             connected_clients.remove(self.ws)
-
-    def keep_alive(self):
-        while not self.ws.closed:
-            try:
-                self.ws.send('ping')
-                time.sleep(30)  
-            except Exception as e:
-                print(f"INFO: Error sending ping to WebSocket: {e}")
-                break
 
 
 def websocket_server():

@@ -1,0 +1,13 @@
+{
+  "name": "eyenav",
+  "private": true,
+  "description": "Repository-wide development commands: the extension and replay unit tests, and the JavaScript linter",
+  "scripts": {
+    "test": "node --test testing/unit/*.test.js",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "eslint": "10.14.0",
+    "globals": "17.14.0"
+  }
+}

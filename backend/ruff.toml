@@ -1,0 +1,5 @@
+# Only rules that point at certain mistakes: imports and local variables that
+# are never used (F401, F841), and names that aren't defined (F821). No
+# formatting or style rules. Ruff leaves venv/ out by itself.
+[lint]
+select = ["F401", "F841", "F821"]

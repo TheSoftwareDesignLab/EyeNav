@@ -10,17 +10,14 @@ import time
 from vosk import Model, KaldiRecognizer
 from websocket_server import message_queue
 import event_bus
-from threading import Lock
 
 logger = logging.getLogger(__name__)
 
 # Data structures
-command_to_execute = None 
 audio_queue = queue.Queue()
 is_voice_recognition_active = True
 is_typing_mode = False
 typed_text_buffer = ""
-model_lock = Lock()
 current_language = "en-us"
 language_config = {}
 _transcription_file = None
@@ -40,11 +37,10 @@ def load_language_config(language_code, session=None):
 
 def set_voice_language(language_code, session=None):
     global model, recognizer, current_language
-    with model_lock:
-        current_language = language_code
-        model = Model(lang=language_code)
-        recognizer = KaldiRecognizer(model, 16000)
-        load_language_config(language_code, session)
+    current_language = language_code
+    model = Model(lang=language_code)
+    recognizer = KaldiRecognizer(model, 16000)
+    load_language_config(language_code, session)
 
 
 def get_current_language():

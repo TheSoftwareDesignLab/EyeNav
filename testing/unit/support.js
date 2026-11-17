@@ -330,7 +330,6 @@ function loadStepsWithPage(globals = {}) {
     const sandbox = {
         require: () => ({
             Given: (pattern, fn) => { steps[pattern] = fn; },
-            When() {}, Then() {},
         }),
         window: page,
         console,

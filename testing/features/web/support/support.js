@@ -1,4 +1,4 @@
-const { setWorldConstructor, setDefaultTimeout, World } = require('@cucumber/cucumber');
+const { setWorldConstructor, setDefaultTimeout } = require('@cucumber/cucumber');
 
 class KrakenWorld {
   constructor(input) {

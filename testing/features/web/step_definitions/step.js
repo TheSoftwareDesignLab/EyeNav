@@ -1,4 +1,4 @@
-const { Given, When, Then } = require('@cucumber/cucumber');
+const { Given } = require('@cucumber/cucumber');
 
 // How long a step waits for its target to exist and be visible. Explicit
 // instead of WebdriverIO's default (5 s), which is short for the very case

@@ -10,7 +10,7 @@ Supported on **macOS** and **Windows**.
 | ----------------- | -------------- | -------------------------------------------------------------------------------------------- |
 | Python            | **3.10** | `tobii-research 2.1.0` only ships wheels for 3.10                                          |
 | Google Chrome     | 114+           | Side panel API                                                                               |
-| Node.js           | 18+            | For the clean environment (recording and replay), the extension unit tests and Kraken replay |
+| Node.js           | 22+            | For the clean environment (recording and replay), the extension unit tests and Kraken replay |
 | Java JDK          | 17             | Only for Kraken replay                                                                       |
 | Tobii eye tracker | —             | Optional: voice control and recording work without it                                        |
 | Microphone        | —             | For voice commands                                                                           |
@@ -50,7 +50,7 @@ The Vosk speech models (English and Spanish) download themselves to `~/.cache/vo
 
 ### 3. Voice commands
 
-`commands.json` at the repository root is the source of truth; copy it into the extension and the backend after editing it:
+`commands.json` at the repository root is the source of truth, and the backend reads it from there. The extension can only read files inside `extension/`, so copy it there after editing it:
 
 **macOS**
 
@@ -62,7 +62,6 @@ The Vosk speech models (English and Spanish) download themselves to `~/.cache/vo
 
 ```powershell
 Copy-Item commands.json extension\commands.json
-Copy-Item commands.json backend\commands.json
 ```
 
 ### 4. Chrome extension
@@ -200,13 +199,31 @@ On Windows use `venv\Scripts\python -m unittest discover -s tests -t .`
 
 The tests record into a temporary directory that is removed when the run ends (the suite points `EYENAV_DATA_DIR` at it), so running them never creates, changes or deletes anything in your real `backend/test_sessions/`, `events/` or `transcriptions/`. `tests/__init__.py` refuses to run if `settings` was imported before that redirect.
 
-Extension logic, from the repository root:
+Extension logic and replay steps, from the repository root (`npm install` there once, for the linter below):
 
 ```bash
-node --test testing/unit/*.test.js
+npm test
 ```
 
 `locator.test.js` checks the click locators on real pages in the Chromium of the clean recording environment, so it needs `npm install` in `environment/` and `testing/`; without them it is skipped.
+
+### Linters
+
+They only look for certain mistakes: imports and variables that are never used, and names that aren't defined. Neither checks formatting or style.
+
+JavaScript (ESLint, configured in `eslint.config.js`), from the repository root:
+
+```bash
+npm run lint
+```
+
+Python (Ruff, configured in `backend/ruff.toml`), from `backend/`, after `venv/bin/pip install -r requirements-dev.txt` once:
+
+```bash
+venv/bin/ruff check .
+```
+
+On Windows use `venv\Scripts\pip install -r requirements-dev.txt` and `venv\Scripts\ruff check .`
 
 ### Comparing two versions of the click locators
 

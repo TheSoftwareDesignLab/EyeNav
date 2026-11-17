@@ -526,19 +526,14 @@ function initEyeNavPanel(captureMode, knownStatus) {
             socket = new WebSocket(EYENAV_WEBSOCKET_URL);
             console.log('EYENAV: WebSocket connection created');
 
-            socket.onopen = function (event) {
+            socket.onopen = function () {
                 console.log('EYENAV: WebSocket connection established');
             };
 
             socket.onmessage = function (event) {
                 const message = event.data;
                 console.log('EYENAV: WebSocket message received:', message);
-
-                if (message === 'ping') {
-                    socket.send('pong');
-                } else {
-                    displayNLPCommand(message);
-                }
+                displayNLPCommand(message);
             };
 
             socket.onerror = function (error) {

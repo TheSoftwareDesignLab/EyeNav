@@ -2,8 +2,9 @@
 Run from backend/:  venv/bin/python3 -m unittest discover -s tests -t .
 
 How the WebSocket server that shows the voice commands in the side panel runs:
-its threads end with the backend, and each command is sent as soon as it is
-heard. Who may connect to it is tested in test_hardening.py.
+its threads end with the backend, each command is sent as soon as it is heard,
+and nothing a client sends comes back. Who may connect to it is tested in
+test_hardening.py.
 """
 import time
 import types
@@ -12,6 +13,12 @@ from unittest.mock import MagicMock, patch
 
 import websocket_server
 class WebSocketServerTests(unittest.TestCase):
+    def test_what_a_client_sends_is_not_sent_back(self):
+        # WebSocketApplication sends every message back unless told otherwise.
+        ws = MagicMock()
+        websocket_server.WebSocketApp(ws).on_message("hola")
+        ws.send.assert_not_called()
+
     def test_its_threads_do_not_keep_the_backend_running_after_ctrl_c(self):
         created = []
 
