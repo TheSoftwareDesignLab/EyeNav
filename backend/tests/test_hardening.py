@@ -3,15 +3,17 @@ Run from backend/:  venv/bin/python3 -m unittest discover -s tests -t .
 
 Regression tests for: only the extension may call the backend (CORS/CSRF/DNS
 rebinding/WebSocket origin), a Stop that arrives while a capturer is still
-starting up, capturer crashes being reported on the session, and the gaze never
-taking the cursor onto a corner of the screen. voice_control and eye_tracking
-are imported against stub hardware modules, so no Vosk model, microphone or
-Tobii tracker is needed.
+starting up, capturer crashes being reported on the session, the gaze never
+taking the cursor onto a corner of the screen, and what the user dictates
+staying out of the logs shown by default. voice_control and eye_tracking are
+imported against stub hardware modules, so no Vosk model, microphone or Tobii
+tracker is needed.
 """
 import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import stat
 import sys
@@ -352,6 +354,37 @@ class GazeCursorTests(unittest.TestCase):
                 eye_tracking.track_gaze(new_session())
 
         tracker.unsubscribe_from.assert_called_once()
+
+
+class DictationLogTests(unittest.TestCase):
+    def test_what_the_user_dictates_is_only_logged_at_debug(self):
+        with stub_hardware():
+            import voice_control
+            voice_control.prepare_voice_control()
+            voice_control._transcription_file = new_session().transcription_file
+            voice_control.language_config = {}
+            voice_control.is_typing_mode = True
+            # The microphone hears one sentence, which is then typed.
+            voice_control.recognizer = MagicMock()
+            voice_control.recognizer.AcceptWaveform.return_value = True
+            voice_control.recognizer.Result.return_value = json.dumps({"text": "my secret dictation"})
+            voice_control.audio_queue.put(b"audio")
+            execute_command = voice_control.execute_command
+
+            def hear_once(command):
+                voice_control.stop_voice_control()
+                execute_command(command)
+
+            with patch.object(voice_control, "message_queue", MagicMock()), \
+                    patch.object(voice_control, "execute_command", side_effect=hear_once), \
+                    self.assertLogs("voice_control", level="DEBUG") as logs:
+                voice_control.recognize_voice()
+
+        shown = [record.getMessage() for record in logs.records if record.levelno >= logging.INFO]
+        debug = [record.getMessage() for record in logs.records if record.levelno < logging.INFO]
+        self.assertFalse(any("my secret dictation" in message for message in shown), shown)
+        # Still there when debugging: as heard, and as typed.
+        self.assertEqual(len([message for message in debug if "my secret dictation" in message]), 2, debug)
 
 
 class CapturerCrashTests(RecordingTestCase):

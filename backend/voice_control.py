@@ -103,10 +103,11 @@ def execute_command(command):
     message_queue.put(command)
 
     if is_typing_mode:
-        print(f"INFO: Typing: {command}")
+        # What the user dictates is only logged at DEBUG, which is off by default.
+        logger.debug("Typing: %s", command)
 
         if any(word in language_config.get("typing_exit", []) for word in words):
-            print("INFO: Stopping typing mode...")
+            logger.info("Stopping typing mode...")
             is_typing_mode = False
             
             if typed_text_buffer.strip():
@@ -125,7 +126,7 @@ def execute_command(command):
             
             if command == language_config.get("click"):
                 pyautogui.click()
-                print("INFO: Mouse click performed")
+                logger.info("Mouse click performed")
             return
 
         
@@ -138,7 +139,7 @@ def execute_command(command):
     
     # Start typing mode
     if language_config.get("typing_trigger") in words:
-        print("INFO: Entering typing mode...")
+        logger.info("Entering typing mode...")
         is_typing_mode = True
         return
 
@@ -147,38 +148,38 @@ def execute_command(command):
         if language_config.get("back") in words:
             _navigate_history(forward=False)
             publish_interaction("back")
-            print("INFO: Going back")
+            logger.info("Going back")
             return
         elif language_config.get("forward") in words:
             _navigate_history(forward=True)
             publish_interaction("forward")
-            print("INFO: Going forward")
+            logger.info("Going forward")
             return
 
         try:
             direction = extract_direction_from_words(words)
             if direction is None:
-                print("INFO: No valid direction found")
+                logger.info("No valid direction found")
                 return
             pyautogui.scroll(10 * direction)
             publish_interaction("go", direction, 10)
         except (ValueError, IndexError):
-            print("INFO: Invalid scroll command")
+            logger.info("Invalid scroll command")
         return
 
     if language_config.get("back") in words:
         _navigate_history(forward=False)
         publish_interaction("back")
-        print("INFO: Going back")
+        logger.info("Going back")
     elif language_config.get("forward") in words:
         _navigate_history(forward=True)
         publish_interaction("forward")
-        print("INFO: Going forward")
+        logger.info("Going forward")
     
 
     if language_config.get("click") in words:
         pyautogui.click()
-        print("INFO: Mouse click performed")
+        logger.info("Mouse click performed")
 
 def _navigate_history(forward: bool):
     """
@@ -215,7 +216,8 @@ def recognize_voice():
             result_json = json.loads(result)
             command = result_json.get("text", "")
             if command:
-                print(f"INFO: Voice command heard -> {command}")
+                # Only at DEBUG: in typing mode this is what the user dictates.
+                logger.debug("Voice command heard: %s", command)
                 execute_command(command)
 
 
@@ -272,7 +274,7 @@ def main(session):
     _transcription_file = session.transcription_file
 
     set_voice_language(session.language, session)
-    print(f"INFO: Starting voice control in {session.language}...")
+    logger.info("Starting voice control in %s...", session.language)
 
     with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype='int16',
                            channels=1, callback=audio_callback):
@@ -281,5 +283,6 @@ def main(session):
 
 if __name__ == "__main__":
     import session_recorder
+    logging.basicConfig(level=logging.INFO)
     prepare_voice_control()
     main(session_recorder.create_session("Manual test", "http://localhost", "en-us", "eye_voice"))

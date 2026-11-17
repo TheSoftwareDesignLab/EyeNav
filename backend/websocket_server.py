@@ -1,8 +1,11 @@
 from geventwebsocket import WebSocketServer, WebSocketApplication, Resource
+import logging
 import threading
 import queue
 
 import security
+
+logger = logging.getLogger(__name__)
 
 connected_clients = []
 message_queue = queue.Queue() 
@@ -12,11 +15,11 @@ class WebSocketApp(WebSocketApplication):
         # A web page can open ws://localhost:5002 too, and every client gets
         # the live voice transcription - dictated text included.
         if not security.is_trusted_origin(self.ws.environ.get("HTTP_ORIGIN")):
-            print("INFO: Rejected WebSocket connection from an untrusted origin")
+            logger.warning("Rejected WebSocket connection from an untrusted origin")
             self.ws.close()
             return
         connected_clients.append(self.ws)
-        print("INFO: New WebSocket connection established")
+        logger.info("New WebSocket connection established")
     
     def on_message(self, message):
         # The panel only listens. Whatever a client sends is ignored, instead
@@ -24,7 +27,7 @@ class WebSocketApp(WebSocketApplication):
         pass
 
     def on_close(self, reason):
-        print("INFO: WebSocket connection closed")
+        logger.info("WebSocket connection closed")
         if self.ws in connected_clients:
             connected_clients.remove(self.ws)
 
@@ -33,7 +36,7 @@ def websocket_server():
     port = 5002
     resource = Resource([('/', WebSocketApp)])
     ws_server = WebSocketServer(('127.0.0.1', port), resource)
-    print(f"INFO: Starting WebSocket server on ws:// on port {port}")
+    logger.info("Starting WebSocket server on ws:// on port %s", port)
     ws_server.serve_forever()
 
 
@@ -47,7 +50,7 @@ def send_message_from_queue():
                     ws.send(command)
 
         except Exception as e:
-            print(f"INFO: Error sending message to WebSocket: {e}")
+            logger.warning("Error sending message to WebSocket: %s", e)
 
 
 def start_websocket_server():

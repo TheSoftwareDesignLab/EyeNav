@@ -18,11 +18,11 @@ def gaze_data_callback(gaze_data):
     global_gaze_data = gaze_data
 
 def subscribe_to_gaze_data(eyetracker):
-    print("INFO: Subscribing to gaze data for eye tracker with serial number {0}.".format(eyetracker.serial_number))
+    logger.info("Subscribing to gaze data for eye tracker with serial number %s.", eyetracker.serial_number)
     eyetracker.subscribe_to(tr.EYETRACKER_GAZE_DATA, gaze_data_callback, as_dictionary=True)
 
 def unsubscribe_from_gaze_data(eyetracker):
-    print("INFO: Unsubscribing from gaze data for eye tracker with serial number {0}.".format(eyetracker.serial_number))
+    logger.info("Unsubscribing from gaze data for eye tracker with serial number %s.", eyetracker.serial_number)
     eyetracker.unsubscribe_from(tr.EYETRACKER_GAZE_DATA, gaze_data_callback)
 
 def keep_off_corners(x, y, screen_w, screen_h):

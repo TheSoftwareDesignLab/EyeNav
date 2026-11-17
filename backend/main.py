@@ -9,14 +9,11 @@ import event_model
 import session_manager
 import session_recorder
 
-# interaction_logger, session_manager, voice_control, and eye_tracking log
-# recording/capturer failures through the logging module (not print()) so
-# they go through a channel an operator can filter or redirect, instead of
-# scattered stdout lines. This is the process entry point, so it's the one
-# place that configures the root logger those modules' loggers propagate to.
-# voice_control.py and eye_tracking.py still use print() for routine status
-# output (not failures), and websocket_server.py uses print() exclusively and
-# isn't affected by this at all - migrating those is a separate cleanup.
+# The backend's modules report through the logging module, one channel an
+# operator can filter or redirect. This is the process entry point, so it's
+# the one place that configures the root logger their loggers propagate to:
+# INFO and above reach the console. What the user dictates or types is only
+# logged at DEBUG.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = Flask(__name__)
