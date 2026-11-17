@@ -8,5 +8,9 @@
   "scripts": {
     "postinstall": "patch-package",
     "replay": "node replay.js"
+  },
+  "overrides": {
+    "ws": "^8.23.0",
+    "tar-fs": "^2.1.5"
   }
 }

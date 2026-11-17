@@ -165,6 +165,8 @@ npm install
 
 `npm install` also applies the EyeNav patches in `patches/` to `kraken-node` and to `devtools` (WebdriverIO's DevTools driver). Web replay runs in the clean environment's browser, so it also needs `npm install` in `environment/` (see [Recording in a clean environment](#recording-in-a-clean-environment)). Mobile replay additionally needs Appium, the Android SDK and the APK details in `testing/mobile.json`.
 
+`npm audit` in `testing/` still reports vulnerabilities in packages `kraken-node` 1.0.24 depends on: Cucumber 7, WebdriverIO 7, Puppeteer 13, Faker 6 and what they bring in. Fixing them takes newer major versions of those packages, which Kraken does not run with (`npm audit fix --force` would replace Kraken itself), so don't apply it. Where a fixed version keeps the major version (`ws`, `tar-fs`), `overrides` in `testing/package.json` uses it.
+
 To replay one recording straight from `backend/test_sessions/` (or `EYENAV_DATA_DIR`'s `test_sessions/`), without copying it anywhere:
 
 ```bash

@@ -164,7 +164,7 @@ Before(async function() {
     this.driver.overwriteCommand('saveScreenshot', (_saveScreenshot, filepath) => saveScreenshot(this.currentPage, filepath));
 
     // Every command also waits for a page that is still loading after a click
-    // (see patches/devtools+7.35.0.patch: until its document is ready). Bounded
+    // (see patches/devtools+7.40.0.patch: until its document is ready). Bounded
     // like the navigations above instead of WebdriverIO's 5 minutes, so a page
     // that never gets there fails its step - and the browser still closes.
     await this.driver.setTimeout({ pageLoad: NAVIGATION_TIMEOUT_MS });
