@@ -317,12 +317,30 @@ Given('I input {string}', async function (text) {
 Given('I type {string} into field with xpath {string}', async function (text, xpath) {
     const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     await element.click();
-    // Without this, replaying into a field that already has content
-    // (autofill, a default value) appends instead of matching what was
-    // actually recorded.
-    await element.clearValue();
+    // The recording holds the field's whole text: what was there before
+    // (autofill, a default value, text recorded in an earlier step) is
+    // cleared, or the replay would append to it.
+    await clearField(this.driver, element);
     return await this.driver.keys(fromFeature(text));
 });
+
+/**
+ * Empties a text field, or a rich text editor (contenteditable). The
+ * driver's clearValue only sets a field's value, which an editor doesn't
+ * have: its text is selected and deleted with a real key instead, which the
+ * editor's own code (one that keeps its own copy of the text) sees too.
+ * @param {WebdriverIO.Browser} driver
+ * @param {WebdriverIO.Element} element - already clicked, so it has the focus
+ */
+async function clearField(driver, element) {
+    const isEditor = await driver.execute((field) => {
+        if (!field.isContentEditable) return false;
+        getSelection().selectAllChildren(field);
+        return true;
+    }, element);
+    if (isEditor) await driver.keys('Backspace');
+    else await element.clearValue();
+}
 
 /**
  * Makes the page exactly width x height (content.js records innerWidth x

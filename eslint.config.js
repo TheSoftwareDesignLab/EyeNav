@@ -58,13 +58,13 @@ module.exports = [
 
     // Node scripts with functions that run inside a page (driver.execute, page.evaluate)
     {
-        files: ['testing/features/web/step_definitions/step.js', 'testing/evaluation/*.js'],
+        files: ['testing/features/web/step_definitions/step.js', 'testing/evaluation/**/*.js'],
         languageOptions: { globals: { ...globals.node, ...globals.browser } },
     },
     {
         files: ['testing/unit/locator.test.js'],
         languageOptions: { globals: { ...globals.node, ...globals.browser, ...readonly(IN_LOCATOR_TEST_PAGES) } },
     },
-    // record.js runs a function in EyeNav's service worker (eyeNav.evaluate).
-    { files: ['environment/record.js'], languageOptions: { globals: { ...globals.node, chrome: 'readonly' } } },
+    // record.js and the bench run functions in EyeNav's service worker and popup.
+    { files: ['environment/record.js', 'testing/evaluation/bench/run.js'], languageOptions: { globals: { ...globals.node, ...globals.browser, chrome: 'readonly' } } },
 ];

@@ -707,7 +707,21 @@ test('typing into a field waits for it, focuses it, clears it, then types', asyn
     const steps = loadSteps();
     await steps['I type {string} into field with xpath {string}'].call({ driver: makeDriver(log, { renderAfterCalls: 2 }) }, 'hello', '//input');
 
-    assert.deepEqual(names(log), ['waitUntil', 'click', 'clearValue', 'keys']);
+    assert.deepEqual(names(log), ['waitUntil', 'click', 'execute', 'clearValue', 'keys']);
+});
+
+test('typing into a rich text editor first selects and deletes what it holds, which clearValue cannot', async () => {
+    // An editor has no value: replaying a second recorded text appended it to the first.
+    const selected = [];
+    const { steps } = loadStepsWithPage({ getSelection: () => ({ selectAllChildren: (node) => selected.push(node) }) });
+    const log = [];
+    const driver = makeDriver(log);
+    const editor = await driver.$('//editor');
+    editor.isContentEditable = true;
+    await steps['I type {string} into field with xpath {string}'].call({ driver }, 'Hello @ana, look at this', '//editor');
+
+    assert.deepEqual(log.filter(entry => ['clearValue', 'keys'].includes(entry[0])), [['keys', 'Backspace'], ['keys', 'Hello @ana, look at this']]);
+    assert.deepEqual(selected, [editor]);
 });
 
 // What feature_writer.py writes for a value (escape_gherkin_string), read back

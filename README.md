@@ -239,6 +239,19 @@ node testing/evaluation/compare-locators.js --out comparison.json https://exampl
 
 It only checks whether each lookup lands on the right element. Waits, navigation and a real site changing over time are not part of it.
 
+### Controlled bench
+
+`npm run bench` measures whole recordings, on a site that never changes: `testing/evaluation/bench/site.js` serves, from this machine, one page per kind of action EyeNav records (a form, a search box with suggestions, a notice closed with Escape, Back and Forward, a new tab, content that arrives late, ids made up on every load, a shadow root, an image map, long and scrolling boxes, a rich text editor). Each scenario in `testing/evaluation/bench/scenarios.js` opens the clean recording environment, presses EyeNav's own Play in its popup, does what a person would there (clicks, keys, mouse wheel, the browser's Back, Forward and reload, an address typed), and presses Stop. The recording is then replayed with Kraken, three times by default.
+
+The site keeps every request its pages make (loads, forms sent, what their buttons send). A replay counts as reproducing its recording only if Kraken passes every step **and** the site received the same requests, in the same order: a step can pass without doing what was recorded, for example a click that lands on something covering its target.
+
+```bash
+npm run bench
+npm run bench -- --times 5 --only form,search
+```
+
+It needs `npm install` in `environment/` and `testing/`, and the backend's venv. It starts its own backend, which records into a temporary folder that is deleted at the end, never into `backend/test_sessions/`, so stop yours first; Ctrl+C stops the bench, its backend and browser, and deletes that folder. It prints a table per scenario, and keeps everything (each recording, the requests, each replay's verdict) in `testing/reports/bench-<date>.json`.
+
 ## Platform notes
 
 - Recordings hold what the user typed and dictated. On macOS the backend makes `test_sessions/`, `transcriptions/` and `events/` owner-only (`0700`/`0600`). Windows ignores these POSIX modes, so the files get the default permissions of your user profile folder.
