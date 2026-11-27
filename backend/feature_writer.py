@@ -102,6 +102,14 @@ def to_gherkin_step(event):
             return None
         return f'\tAnd I navigate to page "{escape_gherkin_string(url)}"'
 
+    if event.type == "address":
+        # Checked by the replay, which waits for the page to get there: the
+        # first step that fails when a replay ends up on another page.
+        url = data.get("url")
+        if not isinstance(url, str) or not url:
+            return None
+        return f'\tAnd the page address is "{escape_gherkin_string(url)}"'
+
     if event.type == "back":
         return '\tAnd I go back'
 

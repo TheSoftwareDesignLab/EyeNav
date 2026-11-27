@@ -344,13 +344,69 @@ async function isSessionTab(tabId) {
 }
 
 /**
+ * What a navigation records while a session does: the browser's own step,
+ * if it was one (recordBrowserStep), then the address the page is at, which
+ * the replay checks it got to too (recordAddress).
+ * @param {Object} details - a chrome.webNavigation event's details
+ */
+async function recordHistoryNavigation(details) {
+  if (!(await isRecording())) return;
+  await recordBrowserStep(details);
+  await recordAddress(details);
+}
+
+// Query and fragment parameters whose value is a secret, or one that only
+// holds for one visit: a password a form sent by GET, a sign-in code (OAuth's
+// code and state, an access token in the fragment), a reset or session token.
+// Their value never leaves the browser: the recording writes * instead, and
+// the replay takes any value there (HIDDEN_VALUE in step.js).
+const SECRET_PARAMETERS = /^(password|passwd|pass|pwd|otp|code|state|nonce|token|access_token|id_token|refresh_token|auth|session|sessionid|session_id|sid|key|api_key|apikey|secret|signature|sig)$/i;
+const HIDDEN_VALUE = '*';
+
+/** `address` with the value of every secret parameter, in its query or its fragment, replaced by HIDDEN_VALUE. */
+function withoutSecrets(address) {
+  const url = new URL(address);
+  const hide = (parameters) => {
+    const secret = [...new Set(parameters.keys())].filter((name) => SECRET_PARAMETERS.test(name));
+    secret.forEach((name) => parameters.set(name, HIDDEN_VALUE));
+    return secret.length > 0;
+  };
+  const query = new URLSearchParams(url.search);
+  if (hide(query)) url.search = query.toString();
+  if (url.hash.includes('=')) {
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (hide(fragment)) url.hash = fragment.toString();
+  }
+  return url.href;
+}
+
+/**
+ * Records the address a page went to - by a link, a form, Back, Forward,
+ * an address typed, a single-page app changing it - in the tab the replay is
+ * acting on. A tab loading in the background (a link opened with Cmd+click
+ * before the replay is back in it, a tab opened by hand) is not where the
+ * replay is, so it isn't checked there. Web addresses only, like the rest,
+ * and without the values of secret parameters (withoutSecrets).
+ * @param {Object} details - a chrome.webNavigation event's details
+ */
+async function recordAddress(details) {
+  if (!/^https?:\/\//.test(details.url)) return;
+  // In order with the updates to the session's tabs, so a tab a link just
+  // opened is already the current one.
+  const isCurrent = await queueSessionTabs(async () => {
+    const tabs = (await chrome.storage.session.get(SESSION_TABS_KEY))[SESSION_TABS_KEY];
+    return !tabs || tabs.current === details.tabId;
+  });
+  if (isCurrent) await reportToBackend('/address-info', { url: withoutSecrets(details.url) });
+}
+
+/**
  * Keeps the tab's list of addresses in step with a navigation, and records
  * it if it was the browser's own Back, Forward or reload, or an address
  * typed in the address bar (browserNavigationStep).
  * @param {Object} details - a chrome.webNavigation event's details
  */
-async function recordHistoryNavigation(details) {
-  if (!(await isRecording())) return;
+async function recordBrowserStep(details) {
   const history = await readTabHistory(details.tabId);
   const qualifiers = details.transitionQualifiers || [];
 

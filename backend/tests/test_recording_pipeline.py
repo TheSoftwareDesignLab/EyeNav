@@ -201,6 +201,13 @@ class FeatureWriterTests(unittest.TestCase):
         for bad in ({"action": "open", "tab": 2}, {"action": "close", "tab": "2"}, {"action": "close", "tab": True}, {"action": "switch"}):
             self.assertIsNone(feature_writer.to_gherkin_step(tab(**bad)), bad)
 
+    def test_an_address_becomes_its_check(self):
+        event = lambda **data: event_model.build_event("browser", "address", data)
+        self.assertEqual(feature_writer.to_gherkin_step(event(url='https://example.com/a?q="x"')),
+                         '\tAnd the page address is "https://example.com/a?q=\\"x\\""')
+        for bad in ({}, {"url": ""}, {"url": 5}):
+            self.assertIsNone(feature_writer.to_gherkin_step(event(**bad)), bad)
+
     def test_escape_reload_and_typed_addresses_become_their_steps(self):
         event = lambda kind, **data: event_model.build_event("browser", kind, data)
         self.assertEqual(feature_writer.to_gherkin_step(event("escape")), "\tAnd I press escape")
@@ -347,7 +354,8 @@ class RouteTests(RecordingTestCase):
             self.client.post("/key-info", json={"key": "Escape"})
             self.client.post("/page-info", json={"action": "reload"})
             self.client.post("/page-info", json={"action": "navigate", "url": "https://example.com/"})
-            self.assertEqual([c.args[1] for c in publish.call_args_list], ["escape", "reload", "navigate"])
+            self.client.post("/address-info", json={"url": "https://example.com/"})
+            self.assertEqual([c.args[1] for c in publish.call_args_list], ["escape", "reload", "navigate", "address"])
 
     def test_tab_steps_are_recorded_in_eye_voice_mode_too(self):
         # No voice command switches or closes a tab, so there is nothing to record twice.

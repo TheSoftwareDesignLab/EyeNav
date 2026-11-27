@@ -356,6 +356,27 @@ def page_info():
     return jsonify({"status": "Page information received"}), 200
 
 
+@app.route('/address-info', methods=['POST'])
+def address_info():
+    data, error = _json_object_or_400()
+    if error:
+        return error
+
+    # Where the page the replay is on went, after a link, a form, Back,
+    # Forward, an address typed, or a single-page app changing it: the
+    # replay checks it got there too. Recorded in every mode: a voice
+    # command's page changes are checked like any other.
+    url = data.get('url')
+    # Whole, never cut to MAX_FIELD_LENGTH: a shortened address is another page.
+    if not isinstance(url, str) or len(url) > MAX_FIELD_LENGTH or not url.startswith(("http://", "https://")):
+        return jsonify({"status": f"url must be an http or https address of at most {MAX_FIELD_LENGTH} characters"}), 400
+    error = _publish_browser_event("address", {"url": url})
+    if error:
+        return error
+
+    return jsonify({"status": "Address information received"}), 200
+
+
 # More tabs than this in one recording is not a real session.
 MAX_TAB_NUMBER = 1000
 

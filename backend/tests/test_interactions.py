@@ -149,6 +149,47 @@ class InteractionRouteTests(RecordingTestCase):
             f'And I navigate to page "{url}"',
         ])
 
+    def steps_without_scrolls(self):
+        """The recorded steps without the scroll each click is written with."""
+        return [step for step in self.recorded_steps() if "I scroll until I can see" not in step]
+
+    def test_the_address_a_page_went_to_is_checked_after_the_step_that_took_it_there(self):
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": '//a[@href="/results"]'})
+        self.assertEqual(self.client.post("/address-info", json={"url": "https://example.com/results?q=a"}).status_code, 200)
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on tag with xpath "//a[@href=\\"/results\\"]"',
+            'And the page address is "https://example.com/results?q=a"',
+            'And I click on tag with xpath "//button"',
+        ])
+
+    def test_of_addresses_in_a_row_only_where_the_page_ended_up_is_checked(self):
+        # A page that moves on by itself (a script's redirect, a single-page
+        # app adding to its address): the replay may not stop at the first.
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": "//a"})
+        for url in ("https://example.com/login", "https://example.com/home", "https://example.com/home?tab=1"):
+            self.client.post("/address-info", json={"url": url})
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on tag with xpath "//a"',
+            'And the page address is "https://example.com/home?tab=1"',
+            'And I click on tag with xpath "//button"',
+        ])
+
+    def test_the_last_address_is_checked_when_the_session_stops(self):
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": "//a"})
+        self.client.post("/address-info", json={"url": "https://example.com/end"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on tag with xpath "//a"',
+            'And the page address is "https://example.com/end"',
+        ])
+
+    def test_an_address_that_is_not_a_web_address_is_refused(self):
+        for body in ({}, {"url": ["https://x.com"]}, {"url": "javascript:alert(1)"}, {"url": "chrome://settings"},
+                     {"url": "https://x.com/" + "a" * 5000}):
+            self.assertEqual(self.client.post("/address-info", json=body).status_code, 400, str(body)[:80])
+        self.assertEqual(self.recorded_steps(), [])
+
     def test_a_page_step_without_a_valid_action_or_address_is_refused(self):
         for body in ({"action": "open"}, {}, {"action": "navigate"}, {"action": "navigate", "url": ["https://x.com"]},
                      {"action": "navigate", "url": "javascript:alert(1)"}, {"action": "navigate", "url": "chrome://settings"},

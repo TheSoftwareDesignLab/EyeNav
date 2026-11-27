@@ -104,6 +104,43 @@ test('a page that keeps scrolling is waited for only up to the limit', async () 
     assert.equal(y, 500);
 });
 
+/** A driver whose page is at each of `addresses` in turn, one per look. */
+function driverAt(...addresses) {
+    const driver = makeDriver([]);
+    let looks = 0;
+    driver.getUrl = async () => addresses[Math.min(looks++, addresses.length - 1)];
+    return driver;
+}
+
+test('the address check waits for the page to get there, as one that is still loading', async () => {
+    const check = loadSteps()['the page address is {string}'];
+    await check.call({ driver: driverAt('https://site.test/form', 'https://site.test/form', 'https://site.test/sent') }, 'https://site.test/sent');
+});
+
+test('the address check ignores tracking parameters, and nothing else', async () => {
+    const check = loadSteps()['the page address is {string}'];
+    await check.call({ driver: driverAt('https://site.test/p?utm_source=mail&q=1&fbclid=x') }, 'https://site.test/p?q=1&gclid=y');
+    await assert.rejects(check.call({ driver: driverAt('https://site.test/p?q=2') }, 'https://site.test/p?q=1'),
+        /The page is at https:\/\/site\.test\/p\?q=2, not at https:\/\/site\.test\/p\?q=1 as when it was recorded/);
+    await assert.rejects(check.call({ driver: driverAt('https://site.test/left') }, 'https://site.test/right'), /not at/);
+});
+
+test('the address check takes the same query encoded another way, and a tracking parameter added in the replay', async () => {
+    // Removing the tracking parameter re-encoded the query (a space as +), and the same page failed the check.
+    const check = loadSteps()['the page address is {string}'];
+    await check.call({ driver: driverAt('https://site.test/search?q=civil%20engineering&utm_source=mail') }, 'https://site.test/search?q=civil%20engineering');
+    await check.call({ driver: driverAt('https://site.test/search?q=civil+engineering') }, 'https://site.test/search?q=civil%20engineering');
+});
+
+test('a value the recording hid (a sign-in code, a token) can be any, but the parameter has to be there', async () => {
+    const check = loadSteps()['the page address is {string}'];
+    await check.call({ driver: driverAt('https://site.test/callback?code=NEW&state=other&lang=es') }, 'https://site.test/callback?code=*&state=*&lang=es');
+    await check.call({ driver: driverAt('https://site.test/app#access_token=NEW&token_type=Bearer') }, 'https://site.test/app#access_token=*&token_type=Bearer');
+    await assert.rejects(check.call({ driver: driverAt('https://site.test/callback?lang=es') }, 'https://site.test/callback?code=*&lang=es'), /not at/);
+    await assert.rejects(check.call({ driver: driverAt('https://site.test/callback?code=1&lang=en') }, 'https://site.test/callback?code=*&lang=es'), /not at/);
+    await assert.rejects(check.call({ driver: driverAt('https://site.test/p#b') }, 'https://site.test/p#a'), /not at/);
+});
+
 test('Escape is pressed in the page, and a reload goes through the driver hooks.js makes wait for the document', async () => {
     const log = [];
     const driver = makeDriver(log);

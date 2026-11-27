@@ -89,12 +89,31 @@ def main(session):
     """
     Consumes events from the event bus and logs them for the given session,
     until event_bus.stop() unblocks it so the thread can exit cleanly.
+
+    An address the page went to is written only when something else follows,
+    and only the last of several in a row: a page that moves on by itself (a
+    redirect from a script, a single-page app adding to its address as it
+    loads) passes through addresses the replay may not stop at long enough
+    to check, and ends where the next step happens.
     @param session: the session_recorder.Session these events belong to
     """
     last_voice_command = {}
+    pending_address = None
+
+    def write_pending_address():
+        nonlocal pending_address
+        if pending_address is None:
+            return
+        address, pending_address = pending_address, None
+        try:
+            log_step(session, address)
+        except Exception as error:
+            _log_and_record_error(session, "step", session.test_file, error)
+
     while True:
         event = event_bus.consume()
         if event_bus.is_stop_signal(event):
+            write_pending_address()
             break
 
         if is_voice_echo(event, last_voice_command):
@@ -111,6 +130,11 @@ def main(session):
         except Exception as error:
             _log_and_record_error(session, "event", session.events_file, error)
 
+        if event.type == "address":
+            pending_address = event
+            continue
+        if feature_writer.to_gherkin_step(event):
+            write_pending_address()
         try:
             log_step(session, event)
         except Exception as error:

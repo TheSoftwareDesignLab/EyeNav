@@ -220,6 +220,8 @@ function loadBackground({ sessionActive = true, storage = {}, backendDown = fals
             });
         },
         AbortController,
+        URL,
+        URLSearchParams,
         setTimeout: clock.setTimeout,
         clearTimeout: clock.clearTimeout,
         Date: { now: () => now },
@@ -376,6 +378,8 @@ function loadStepsWithPage(globals = {}) {
         }),
         window: page,
         console,
+        URL,
+        URLSearchParams,
     };
     Object.defineProperties(sandbox, Object.getOwnPropertyDescriptors(globals));
     vm.createContext(sandbox);

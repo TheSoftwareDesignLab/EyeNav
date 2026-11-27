@@ -455,8 +455,54 @@ test('an address typed in a session tab is followed by Back to the page it left'
     background.startSession(1);
     await background.navigate('https://example.com/otra', { transition: 'typed' });
     await background.navigate('/inicio', { backForward: true });
-    assert.deepEqual(background.steps(), ['/page-info', '/history-info']);
+    // The addresses the page went to come after each (the harness's '/inicio' is no web address).
+    assert.deepEqual(background.steps(), ['/page-info', '/address-info', '/history-info']);
     assert.deepEqual(background.historyReports(), ['back']);
+});
+
+// --------------------------------------------------------- the page's address
+
+const addresses = (background) => background.requests.filter(r => r.url.endsWith('/address-info')).map(r => r.body.url);
+
+test('where a link, Back or a single-page app took the page is reported for the replay to check, after its step', async () => {
+    const background = loadBackground({ sessionActive: false, tabUrl: 'https://site.test/a' });
+    background.startSession(1);
+    await background.navigate('https://site.test/b');                                   // a link
+    await background.navigate('https://site.test/b?tab=2', { transition: 'link' });     // the app changing its address
+    await background.navigate('https://site.test/a', { backForward: true });            // Back, two entries
+    await background.navigate('file:///tmp/x.html');                                    // no web address
+    assert.deepEqual(addresses(background), ['https://site.test/b', 'https://site.test/b?tab=2', 'https://site.test/a']);
+    assert.deepEqual(background.steps(), ['/address-info', '/address-info', '/history-info', '/history-info', '/address-info']);
+});
+
+test("the value of a secret in an address never leaves the browser: a password sent by GET, a sign-in code, a token", async () => {
+    const background = loadBackground({ sessionActive: false, tabUrl: 'https://site.test/a' });
+    background.startSession(1);
+    await background.navigate('https://site.test/login?user=ana&password=hunter2', { transition: 'form_submit' });
+    await background.navigate('https://site.test/callback?code=4%2F0Ab&state=xyz&lang=es');
+    await background.navigate('https://site.test/app#access_token=eyJhbGci&token_type=Bearer');
+    await background.navigate('https://site.test/search?q=code+review');               // a search for the word "code" is no secret
+    assert.deepEqual(addresses(background), [
+        'https://site.test/login?user=ana&password=*',
+        'https://site.test/callback?code=*&state=*&lang=es',
+        'https://site.test/app#access_token=*&token_type=Bearer',
+        'https://site.test/search?q=code+review',
+    ]);
+    for (const secret of ['hunter2', '4%2F0Ab', 'xyz', 'eyJhbGci']) {
+        assert.equal(JSON.stringify(background.requests).includes(secret), false, secret);
+    }
+});
+
+test('a tab the replay is not acting on is not checked: one loading behind, one opened by hand', async () => {
+    const background = loadBackground({ sessionActive: false, tabUrl: 'https://site.test/a' });
+    background.startSession(1);
+    await background.openTab(1, 2);                                                      // Cmd+click: the replay follows it...
+    await background.navigate('https://site.test/new', { tabId: 2 });
+    background.activateTab(1);                                                           // ...but the user stays in the first tab
+    for (let i = 0; i < 30; i++) await flush();
+    await background.navigate('https://site.test/new?more=1', { tabId: 2 });             // still loading behind
+    await background.navigate('https://elsewhere.test/', { tabId: 9 });                  // a tab opened by hand
+    assert.deepEqual(addresses(background), ['https://site.test/new']);
 });
 
 test('what is done in a tab opened by hand is not recorded: the replay has no such tab', async () => {

@@ -511,6 +511,86 @@ Given('I hit enter', async function () {
     return await pressEnter(this.driver);
 });
 
+// How long the replay waits for the page to get to the address it was at
+// when recording: a page that loads slowly, or redirects first.
+const ADDRESS_WAIT_MS = 10000;
+const ADDRESS_NOT_REACHED = 'address not reached';
+
+// Query parameters that only say where a visit came from, which a site or
+// an ad can add differently on each visit.
+const TRACKING_PARAMETERS = /^(utm_.+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_ga|_gl)$/;
+
+// The value a recording writes for a parameter that held a secret (a
+// password, a sign-in code, a session id: SECRET_PARAMETERS in
+// extension/background.js): any value is the same page.
+const HIDDEN_VALUE = '*';
+
+/**
+ * Parameters (of a query, or of a fragment like #access_token=...) as the
+ * replay compares them: in order, encoded one way, without tracking ones, and
+ * with the value of each that the recording hid replaced the same way.
+ * @param {string} part - a query or fragment, without its ? or #
+ * @param {URLSearchParams} [recorded] - the recorded address's, for the hidden values
+ */
+function comparableParameters(part, recorded) {
+    const parameters = new URLSearchParams(part);
+    for (const name of [...new Set(parameters.keys())]) {
+        if (TRACKING_PARAMETERS.test(name)) parameters.delete(name);
+        else if (recorded && recorded.get(name) === HIDDEN_VALUE) parameters.set(name, HIDDEN_VALUE);
+    }
+    return parameters;
+}
+
+/**
+ * Whether the page is at the address it was at when recording: the same
+ * page with or without tracking parameters is the same page, a value the
+ * recording hid can be any, and a query encoded another way (%20 or +) is
+ * the same query. Anything else in it counts.
+ * @param {string} current
+ * @param {string} recorded
+ */
+function sameAddress(current, recorded) {
+    let now;
+    let then;
+    try {
+        now = new URL(current);
+        then = new URL(recorded);
+    } catch (error) {
+        return current === recorded;
+    }
+    const parametersOf = (part) => new URLSearchParams(part.slice(1));
+    // `url` written the one way both are compared in; `hidden`: the recorded
+    // address, whose hidden values `url` takes.
+    const comparable = (url, hidden) => {
+        const query = comparableParameters(url.search.slice(1), hidden && parametersOf(hidden.search));
+        const fragment = url.hash.includes('=')
+            ? `#${comparableParameters(url.hash.slice(1), hidden && hidden.hash.includes('=') && parametersOf(hidden.hash))}`
+            : url.hash;
+        return `${url.origin}${url.pathname}?${query}${fragment}`;
+    };
+    return comparable(now, then) === comparable(then, null);
+}
+
+/**
+ * The page has to get to the address it was at when recording, after the
+ * step before it took it there: the first step that fails when a replay
+ * ends up on another page - a click on another link, a Back that didn't
+ * happen, a form that didn't go through - instead of later, or never.
+ */
+Given('the page address is {string}', async function (recorded) {
+    const expected = fromFeature(recorded);
+    let current = null;
+    try {
+        await this.driver.waitUntil(async () => {
+            current = await this.driver.getUrl();
+            return sameAddress(current, expected);
+        }, { timeout: ADDRESS_WAIT_MS, interval: 200, timeoutMsg: ADDRESS_NOT_REACHED });
+    } catch (error) {
+        if (error.message !== ADDRESS_NOT_REACHED) throw error;
+        throw new Error(`The page is at ${current}, not at ${expected} as when it was recorded (waited ${ADDRESS_WAIT_MS / 1000} s)`);
+    }
+});
+
 // Escape closes what is open (a dialog, a menu, a list of suggestions): the
 // next step waits for whatever it needs from the page as it is then.
 Given('I press escape', async function () {
