@@ -360,6 +360,33 @@ test('other keys, Enter in a textarea, and Enter while composing text are not re
     assert.deepEqual(page.endpoints(), []);
 });
 
+// ---------------------------------------------------------------- double click
+
+test('a double click is its first click, then the double click; its second click is not reported on its own', async () => {
+    // What a person's double click gives a page: click (detail 1), click (detail 2), dblclick.
+    const page = loadContentScript();
+    const item = fakeElement({ tagName: 'LI', id: 'report' });
+    fire(page, 'handleClick', { target: item, detail: 1 });
+    fire(page, 'handleClick', { target: item, detail: 2 });
+    fire(page, 'handleDoubleClick', { target: item, detail: 2 });
+    fire(page, 'handleClick', { target: item, detail: 3 });               // a third, as in a triple click
+    await flush();
+    assert.deepEqual(page.endpoints(), ['/tag-info', '/tag-info']);
+    assert.equal(page.sent[0].data.double, undefined);
+    assert.equal(page.sent[1].data.double, true);
+    assert.equal(page.sent[1].data.xpath, '//*[@id="report"]');
+});
+
+test('a double click on the bare page, or with no session recording, is not reported', async () => {
+    const page = loadContentScript();
+    page.run('handleDoubleClick({ target: document.body, detail: 2 })');
+    const idle = loadContentScript({ recording: false });
+    fire(idle, 'handleDoubleClick', { target: fakeElement({ id: 'x' }), detail: 2 });
+    await flush();
+    assert.deepEqual(page.endpoints(), []);
+    assert.deepEqual(idle.endpoints(), []);
+});
+
 // ---------------------------------------------------------------- Escape key
 
 test('Escape is reported wherever it is pressed: closing a dialog, a menu', async () => {

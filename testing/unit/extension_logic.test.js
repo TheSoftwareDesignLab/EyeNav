@@ -666,6 +666,17 @@ test('an <area> recorded with an offset from its empty box is still clicked in i
     assert.deepEqual([pointer.actions[0].x, pointer.actions[0].y], [226, 46]);
 });
 
+test('a double click on an <area> is made in its middle, as a double click', async () => {
+    const log = [];
+    const { steps } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });
+    const driver = fakeAreaDriver(log, { left: 128, top: 0, width: 196, height: 92 });
+    const tab = { mouse: { click: async (x, y, options) => { log.push(['mouse.click', x, y, options.clickCount]); } } };
+    await steps['I double click on tag with xpath {string}'].call({ driver, currentPage: () => tab }, '//area[@title="Logo"]');
+
+    assert.deepEqual(log.filter(([name]) => name === 'mouse.click'), [['mouse.click', 226, 46, 1], ['mouse.click', 226, 46, 2]]);
+    assert.equal(names(log).includes('performActions'), false);
+});
+
 test('the scroll step brings an <area> to the middle of the window, by its image', async () => {
     const log = [];
     const { steps, page } = loadStepsWithPage({ innerWidth: 1280, innerHeight: 703 });

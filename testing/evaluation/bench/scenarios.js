@@ -158,6 +158,23 @@ module.exports = [
         },
     },
     {
+        name: 'double',
+        start: '/double',
+        covers: 'double clicks: opening a file, a button pressed twice in a row, a word selected and then quoted, '
+            + 'and one on a button its first click turns into another',
+        async act(page, browser) {
+            await page.dblclick('text=Report.pdf');
+            await browser.pause();
+            await page.dblclick('#plus');
+            await browser.pause();
+            await page.dblclick('#word');
+            await browser.pause();
+            await page.click('#quote');
+            await browser.pause();
+            await page.dblclick('#edit');                                // "Edit" becomes "Save" under the second click
+        },
+    },
+    {
         name: 'editor',
         start: '/editor',
         covers: 'text typed into a rich text editor (contenteditable), Escape in it, a click elsewhere',

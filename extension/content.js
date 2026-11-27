@@ -137,11 +137,14 @@ function isPageBackground(element) {
 }
 
 /**
- * Handle the click event
+ * Handle the click event. The second click of a double click (and the third
+ * of a triple one: event.detail counts them) is not a click of its own: it
+ * is reported with the double click it makes (handleDoubleClick), which the
+ * replay makes the way a person does, both clicks included.
  * @param {MouseEvent} event
  */
 function handleClick(event) {
-    if (!isRecording()) return;
+    if (!isRecording() || event.detail >= 2) return;
     const element = clickedElement(event);
     if (isLabelEcho(element) || isPageBackground(element)) return;
 
@@ -152,6 +155,24 @@ function handleClick(event) {
     // element's text: a click on <body> or a large container would post the
     // whole page's text, whatever it contained.
     reportEvent('/tag-info', describeClickTarget(element, event));
+}
+
+/**
+ * A double click: its first click was already reported on its own, since
+ * until the second one comes it is just a click. The backend turns that click
+ * and this into one double-click step (interaction_logger.py), so a page that
+ * does something on a double click - opening a file, editing a cell,
+ * selecting a word - gets it again in the replay, where two separate click
+ * steps would come too far apart to make one.
+ * @param {MouseEvent} event
+ */
+function handleDoubleClick(event) {
+    if (!isRecording()) return;
+    const element = clickedElement(event);
+    if (isPageBackground(element)) return;
+
+    flushPendingReports();
+    reportEvent('/tag-info', { ...describeClickTarget(element, event), double: true });
 }
 
 /**
@@ -638,6 +659,7 @@ function mutationCallback(mutations) {
  */
 function addEventListeners() {
     document.addEventListener('click', handleClick, true);  // Capture phase
+    document.addEventListener('dblclick', handleDoubleClick, true);
     document.addEventListener('change', handleInputCommit, true);  // Fires once the field is committed, not per keystroke
     document.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleResize);

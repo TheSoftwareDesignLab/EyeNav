@@ -101,8 +101,11 @@ async function centerOnScreen(driver, box) {
  * Clicks an <area> in the middle of the part of its image it covers, with a
  * real mouse click there, which the browser hands to the area. Its own
  * element can't be clicked: WebdriverIO finds no point on it.
+ * @param {WebdriverIO.Browser} driver
+ * @param {WebdriverIO.Element} element
+ * @param {import('puppeteer-core').Page} [twiceOn] - for a double click: the tab, whose mouse makes it
  */
-async function clickArea(driver, element) {
+async function clickArea(driver, element, twiceOn) {
     let box = await visibleAreaBox(driver, element);
     const onScreen = await driver.execute((b) => b.left + b.width / 2 >= 0 && b.top + b.height / 2 >= 0
         && b.left + b.width / 2 < innerWidth && b.top + b.height / 2 < innerHeight, box);
@@ -110,6 +113,7 @@ async function clickArea(driver, element) {
         await centerOnScreen(driver, box);
         box = await visibleAreaBox(driver, element);
     }
+    if (twiceOn) return doubleClickAt(twiceOn, Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2));
     await driver.performActions([{
         type: 'pointer',
         id: 'mouse',
@@ -214,7 +218,7 @@ const STILL_LOOKS = 20;
  * @param {Element} target
  * @param {number} dx
  * @param {number} dy
- * @returns {{where: ?string, problem: ?string}} problem is null if it would take the click
+ * @returns {{where: ?string, x?: number, y?: number, problem: ?string}} problem is null if it would take the click at x,y
  */
 function clickabilityInPage(target, dx, dy) {
     const describe = (node) => {
@@ -244,7 +248,7 @@ function clickabilityInPage(target, dx, dy) {
         hit = inner;
     }
     for (let node = hit; node; node = node.parentNode || node.host) {
-        if (node === target || (node.localName === 'label' && node.control === target)) return { where, problem: null };
+        if (node === target || (node.localName === 'label' && node.control === target)) return { where, x: point.x, y: point.y, problem: null };
     }
     return { where, problem: hit ? `it is under ${describe(hit)}` : 'there is nothing at its place on the page' };
 }
@@ -259,10 +263,12 @@ function clickabilityInPage(target, dx, dy) {
  * CLICKABLE_WAIT_MS, the step fails saying why, instead of clicking anyway.
  * @param {WebdriverIO.Browser} driver
  * @param {WebdriverIO.Element} element
- * @param {{x: number, y: number}} [offset] - from its center, for a click on something that isn't a control
- * @param {?string} [what] - what the step calls it, for what a failure says
+ * @param {Object} [how]
+ * @param {{x: number, y: number}} [how.offset] - from its center, for a click on something that isn't a control
+ * @param {string} [how.what] - what the step calls it, for what a failure says
+ * @param {import('puppeteer-core').Page} [how.twiceOn] - for a double click: the tab, whose mouse makes it
  */
-async function clickWhenClickable(driver, element, offset, what) {
+async function clickWhenClickable(driver, element, { offset, what, twiceOn } = {}) {
     const dx = offset ? offset.x : 0;
     const dy = offset ? offset.y : 0;
     let state = null;
@@ -281,7 +287,22 @@ async function clickWhenClickable(driver, element, offset, what) {
         const target = what ? `${what} (${element.selector})` : element.selector;
         throw new Error(`Could not click ${target}: ${state.problem} (waited ${CLICKABLE_WAIT_MS / 1000} s)`);
     }
+    if (twiceOn) return doubleClickAt(twiceOn, state.x, state.y);
     return offset ? element.click(offset) : element.click();
+}
+
+/**
+ * A double click as a person makes one: a click, then a second one the
+ * browser counts as the second (click with detail 1, then 2, then dblclick).
+ * WebdriverIO's doubleClick() leaves the first out (only detail 2 and the
+ * dblclick reach the page), so the tab's own mouse makes it.
+ * @param {import('puppeteer-core').Page} tab
+ * @param {number} x
+ * @param {number} y
+ */
+async function doubleClickAt(tab, x, y) {
+    await tab.mouse.click(x, y, { clickCount: 1 });
+    await tab.mouse.click(x, y, { clickCount: 2 });
 }
 
 // A click is recorded with one locator, the xpath its scroll step uses too
@@ -311,10 +332,10 @@ function named(role, name) {
     return `${role} "${fromFeature(name)}"`;
 }
 
-async function clickByXpath(driver, xpath, what) {
-    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
-    if (await isArea(element)) return await clickArea(driver, element);
-    return await clickWhenClickable(driver, element, undefined, what);
+async function clickByXpath(driver, xpath, how = {}) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), how.what);
+    if (await isArea(element)) return await clickArea(driver, element, how.twiceOn);
+    return await clickWhenClickable(driver, element, how);
 }
 
 Given('I click on tag with xpath {string}', async function (xpath) {
@@ -322,7 +343,15 @@ Given('I click on tag with xpath {string}', async function (xpath) {
 });
 
 Given('I click on {word} {string} with xpath {string}', async function (role, name, xpath) {
-    return await clickByXpath(this.driver, xpath, named(role, name));
+    return await clickByXpath(this.driver, xpath, { what: named(role, name) });
+});
+
+Given('I double click on tag with xpath {string}', async function (xpath) {
+    return await clickByXpath(this.driver, xpath, { twiceOn: this.currentPage() });
+});
+
+Given('I double click on {word} {string} with xpath {string}', async function (role, name, xpath) {
+    return await clickByXpath(this.driver, xpath, { what: named(role, name), twiceOn: this.currentPage() });
 });
 
 /** An offset kept inside an element of `size` pixels, in case it is smaller than when it was recorded. */
@@ -343,9 +372,9 @@ function insideElement(offset, size) {
  * @param {WebdriverIO.Element} element
  * @param {number} x
  * @param {number} y
- * @param {?string} [what] - what the step calls it, for what a failure says
+ * @param {Object} [how] - what the step calls it, and a double click's tab (clickWhenClickable)
  */
-async function clickAtOffset(driver, element, x, y, what) {
+async function clickAtOffset(driver, element, x, y, how = {}) {
     const { width, height } = await element.getSize();
     const offsetX = insideElement(x, width);
     const offsetY = insideElement(y, height);
@@ -357,15 +386,15 @@ async function clickAtOffset(driver, element, x, y, what) {
             window.scrollBy({ left: pointX - innerWidth / 2, top: pointY - innerHeight / 2, behavior: 'instant' });
         }
     }, element, offsetX, offsetY);
-    return clickWhenClickable(driver, element, { x: offsetX, y: offsetY }, what);
+    return clickWhenClickable(driver, element, { ...how, offset: { x: offsetX, y: offsetY } });
 }
 
-async function clickByXpathAt(driver, xpath, x, y, what) {
-    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
+async function clickByXpathAt(driver, xpath, x, y, how = {}) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), how.what);
     // An older recording of an <area> carries an offset from the empty box
     // the browser reports for it, which is no offset at all.
-    if (await isArea(element)) return await clickArea(driver, element);
-    return await clickAtOffset(driver, element, x, y, what);
+    if (await isArea(element)) return await clickArea(driver, element, how.twiceOn);
+    return await clickAtOffset(driver, element, x, y, how);
 }
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
@@ -373,7 +402,15 @@ Given('I click on tag with xpath {string} at {int},{int} from its center', async
 });
 
 Given('I click on {word} {string} with xpath {string} at {int},{int} from its center', async function (role, name, xpath, x, y) {
-    return await clickByXpathAt(this.driver, xpath, x, y, named(role, name));
+    return await clickByXpathAt(this.driver, xpath, x, y, { what: named(role, name) });
+});
+
+Given('I double click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
+    return await clickByXpathAt(this.driver, xpath, x, y, { twiceOn: this.currentPage() });
+});
+
+Given('I double click on {word} {string} with xpath {string} at {int},{int} from its center', async function (role, name, xpath, x, y) {
+    return await clickByXpathAt(this.driver, xpath, x, y, { what: named(role, name), twiceOn: this.currentPage() });
 });
 
 /**
@@ -398,24 +435,46 @@ Given('I scroll until I can see the element with shadow selector {string}', asyn
     return await element.scrollIntoView({ block: 'center', inline: 'center' });
 });
 
+async function clickByShadowSelector(driver, selector, how = {}) {
+    const element = await resolveShadowElement(driver, fromFeature(selector));
+    return await clickWhenClickable(driver, element, how);
+}
+
+async function clickByShadowSelectorAt(driver, selector, x, y, how = {}) {
+    const element = await resolveShadowElement(driver, fromFeature(selector));
+    return await clickAtOffset(driver, element, x, y, how);
+}
+
 Given('I click on tag with shadow selector {string}', async function (selector) {
-    const element = await resolveShadowElement(this.driver, fromFeature(selector));
-    return await clickWhenClickable(this.driver, element);
+    return await clickByShadowSelector(this.driver, selector);
 });
 
 Given('I click on {word} {string} with shadow selector {string}', async function (role, name, selector) {
-    const element = await resolveShadowElement(this.driver, fromFeature(selector));
-    return await clickWhenClickable(this.driver, element, undefined, named(role, name));
+    return await clickByShadowSelector(this.driver, selector, { what: named(role, name) });
+});
+
+Given('I double click on tag with shadow selector {string}', async function (selector) {
+    return await clickByShadowSelector(this.driver, selector, { twiceOn: this.currentPage() });
+});
+
+Given('I double click on {word} {string} with shadow selector {string}', async function (role, name, selector) {
+    return await clickByShadowSelector(this.driver, selector, { what: named(role, name), twiceOn: this.currentPage() });
 });
 
 Given('I click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
-    const element = await resolveShadowElement(this.driver, fromFeature(selector));
-    return await clickAtOffset(this.driver, element, x, y);
+    return await clickByShadowSelectorAt(this.driver, selector, x, y);
 });
 
 Given('I click on {word} {string} with shadow selector {string} at {int},{int} from its center', async function (role, name, selector, x, y) {
-    const element = await resolveShadowElement(this.driver, fromFeature(selector));
-    return await clickAtOffset(this.driver, element, x, y, named(role, name));
+    return await clickByShadowSelectorAt(this.driver, selector, x, y, { what: named(role, name) });
+});
+
+Given('I double click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
+    return await clickByShadowSelectorAt(this.driver, selector, x, y, { twiceOn: this.currentPage() });
+});
+
+Given('I double click on {word} {string} with shadow selector {string} at {int},{int} from its center', async function (role, name, selector, x, y) {
+    return await clickByShadowSelectorAt(this.driver, selector, x, y, { what: named(role, name), twiceOn: this.currentPage() });
 });
 
 async function selectIn(driver, optionText, xpath, what) {
@@ -454,7 +513,7 @@ Given('I input {string}', async function (text) {
 
 async function typeInto(driver, text, xpath, what) {
     const element = await resolveXpathElement(driver, fromFeature(xpath), what);
-    await clickWhenClickable(driver, element, undefined, what);
+    await clickWhenClickable(driver, element, { what });
     // The recording holds the field's whole text: what was there before
     // (autofill, a default value, text recorded in an earlier step) is
     // cleared, or the replay would append to it.

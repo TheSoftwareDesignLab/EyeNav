@@ -176,6 +176,48 @@ class InteractionRouteTests(RecordingTestCase):
         self.assertTrue(step.startswith('And I click on button "Send now xxx'), step)
         self.assertEqual(len(step.split('"')[1]), 100)
 
+    def test_a_double_click_and_the_click_it_began_with_are_one_step(self):
+        self.client.post("/tag-info", json={"tagName": "li", "xpath": "//li[1]", "role": "element", "name": "Report"})
+        self.client.post("/tag-info", json={"tagName": "li", "xpath": "//li[1]", "role": "element", "name": "Report", "double": True})
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I double click on element "Report" with xpath "//li[1]"',
+            'And I click on tag with xpath "//button"',
+        ])
+
+    def test_a_double_click_whose_second_click_landed_elsewhere_is_a_click_there(self):
+        # Measured in Chromium: "Edit" becomes "Save" on its first click; the
+        # second lands on "Save" (detail 2), and the dblclick too. Save got one
+        # click: a double click there would press it twice in the replay.
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button[1]", "role": "button", "name": "Edit"})
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button[2]", "role": "button", "name": "Save",
+                                            "double": True})
+        self.client.post("/tag-info", json={"tagName": "li", "xpath": "//li", "double": True, "offsetX": 5, "offsetY": -2})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on button "Edit" with xpath "//button[1]"',
+            'And I click on button "Save" with xpath "//button[2]"',
+            'And I click on tag with xpath "//li" at 5,-2 from its center',
+        ])
+
+    def test_a_click_is_written_before_what_comes_after_it_and_when_the_session_stops(self):
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": "//a"})
+        self.client.post("/address-info", json={"url": "https://example.com/next"})
+        self.client.post("/tag-info", json={"tagName": "input", "xpath": "//input"})
+        self.client.post("/key-info", json={"key": "Enter"})
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on tag with xpath "//a"',
+            'And the page address is "https://example.com/next"',
+            'And I click on tag with xpath "//input"',
+            "And I hit enter",
+            'And I click on tag with xpath "//button"',
+        ])
+
+    def test_only_true_makes_a_double_click(self):
+        for value in ("true", 1, None):
+            self.client.post("/tag-info", json={"tagName": "a", "xpath": "//a", "double": value})
+        self.assertEqual(self.steps_without_scrolls(), ['And I click on tag with xpath "//a"'] * 3)
+
     def steps_without_scrolls(self):
         """The recorded steps without the scroll each click is written with."""
         return [step for step in self.recorded_steps() if "I scroll until I can see" not in step]

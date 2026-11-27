@@ -419,8 +419,11 @@ class SessionLifecycleTests(RecordingTestCase):
             self.assertTrue(logger_thread.is_alive())
             self.assertTrue(event_bus._queue.empty(), "a failed stop must not leave a stop sentinel behind")
 
+            # A click is written once the next event shows it isn't the first of a double click.
             event_bus.publish("browser", "click", {"selector": None, "xpath": "//still"})
-            self.assertTrue(wait_for(lambda: 'click on tag with xpath "//still"' in read(session.test_file)))
+            event_bus.publish("browser", "enter", {})
+            self.assertTrue(wait_for(lambda: 'click on tag with xpath "//still"' in read(session.test_file)
+                                     and "I hit enter" in read(session.test_file)))
 
             release.set()
             session_manager.stop_session()

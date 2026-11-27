@@ -151,6 +151,28 @@ const PAGES = {
             document.getElementById('offer').addEventListener('click', () => ${send('/busy/offer')});
         </script>`),
 
+    // What a double click does: opens a file, presses a button twice (each
+    // click counts), selects a word that a button then quotes - and one on a
+    // button its first click replaces, whose second click lands on the new one.
+    '/double': () => page('Double click', `
+        <ul><li id="report" style="cursor: default">Report.pdf</li><li>Notes.txt</li></ul>
+        <button id="plus">+</button>
+        <p>The bench checks every <span id="word">replay</span> against its recording.</p>
+        <button id="quote">Quote</button>
+        <span id="slot"><button id="edit" style="width: 80px">Edit</button></span>
+        <script>
+            document.getElementById('edit').addEventListener('click', () => {
+                document.getElementById('slot').innerHTML = '<button id="save" style="width: 80px">Save</button>';
+                document.getElementById('save').addEventListener('click', () => ${send('/double/saved')});
+            });
+            document.getElementById('report').addEventListener('dblclick', () => ${send('/double/open/Report.pdf')});
+            document.getElementById('plus').addEventListener('click', () => ${send('/double/plus')});
+            // Read on mousedown: the click that follows can move the selection.
+            let selected = '';
+            document.getElementById('quote').addEventListener('mousedown', () => { selected = getSelection().toString().trim(); });
+            document.getElementById('quote').addEventListener('click', () => fetch('/double/quote/' + encodeURIComponent(selected), { method: 'POST' }));
+        </script>`),
+
     // A rich text editor (contenteditable) whose text a button sends.
     '/editor': () => page('Editor', `
         <div id="editor" contenteditable="true" style="border: 1px solid; min-height: 80px; padding: 8px"></div>

@@ -70,11 +70,12 @@ def to_gherkin_step(event):
         # click, the same way an xpath is below.
         # Named when it can be (_named): 'I click on button "Save" with ...'.
         what = _named(data) or "tag"
+        click = "double click" if data.get("double") is True else "click"
         shadow_selector = data.get("shadow_selector")
         if shadow_selector:
             selector = escape_gherkin_string(shadow_selector)
             return (f'\tAnd I scroll until I can see the element with shadow selector "{selector}"\n'
-                    f'\tAnd I click on {what} with shadow selector "{selector}"{at}')
+                    f'\tAnd I {click} on {what} with shadow selector "{selector}"{at}')
 
         # Scrolled into view (centered, clear of sticky headers) and then
         # clicked by the same xpath: one locator per click, so the step can
@@ -84,7 +85,7 @@ def to_gherkin_step(event):
         if xpath:
             target = escape_gherkin_string(xpath)
             return (f'\tAnd I scroll until I can see the element with xpath "{target}"\n'
-                    f'\tAnd I click on {what} with xpath "{target}"{at}')
+                    f'\tAnd I {click} on {what} with xpath "{target}"{at}')
         # No usable target at all (a malformed event, or getXPath() couldn't
         # resolve one) - nothing to replay, so the step is skipped instead of
         # crashing on escape_gherkin_string(None).

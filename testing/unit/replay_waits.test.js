@@ -246,6 +246,34 @@ test("what is under the click point may be inside the element, or inside a shado
     await loadSteps()['I click on tag with shadow selector {string}'].call({ driver: shadowDriver }, 'button[data-testid="accept"]');
 });
 
+// ------------------------------------------------------------ double click
+
+/** A tab whose mouse logs its clicks. */
+function tabWithMouse(log) {
+    return { mouse: { click: async (x, y, options) => { log.push(['mouse.click', x, y, options.clickCount]); } } };
+}
+
+test("a double click is made as a person makes one: a click, then a second the browser counts as the second", async () => {
+    // WebdriverIO's doubleClick() left the first click out.
+    const log = [];
+    const tab = tabWithMouse(log);
+    await loadSteps()['I double click on {word} {string} with xpath {string}'].call(
+        { driver: makeDriver(log), currentPage: () => tab }, 'element', 'Report.pdf', '//li');
+    assert.deepEqual(log.filter(entry => entry[0] === 'mouse.click'), [['mouse.click', 20, 20, 1], ['mouse.click', 20, 20, 2]]);
+    assert.equal(names(log).includes('click'), false);
+});
+
+test('a double click waits, like a click, until its element can take it, and at its recorded point', async () => {
+    const log = [];
+    const tab = tabWithMouse(log);
+    await loadSteps()['I double click on tag with xpath {string} at {int},{int} from its center'].call(
+        { driver: makeDriver(log, { covering: (look) => (look <= 2 ? cover : null), size: { width: 200, height: 100 },
+            box: { left: 0, top: 0, width: 200, height: 100 } }), currentPage: () => tab }, '//p', -40, 10);
+    assert.deepEqual(log.filter(entry => entry[0] === 'mouse.click'), [['mouse.click', 60, 60, 1], ['mouse.click', 60, 60, 2]]);
+    await assert.rejects(loadSteps()['I double click on tag with xpath {string}'].call(
+        { driver: makeDriver([], { covering: cover }), currentPage: () => tabWithMouse([]) }, '//li'), /it is under <div id="cover"/);
+});
+
 // ------------------------------------------------- steps that name their element
 
 test('a step that names its element says it when it fails: not found, or not clickable', async () => {

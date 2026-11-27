@@ -273,6 +273,9 @@ def tag_info():
         "shadow_selector": shadow_selector,
         "offset_x": offset_x,
         "offset_y": offset_y,
+        # A double click (content.js reports the dblclick): interaction_logger
+        # turns it and the click just before it into one step.
+        "double": data.get('double') is True,
         **_as_description(data)})
     if error:
         return error

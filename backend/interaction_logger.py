@@ -3,6 +3,7 @@ import logging
 from datetime import datetime
 
 import event_bus
+import event_model
 import feature_writer
 
 logger = logging.getLogger(__name__)
@@ -85,35 +86,50 @@ def _log_and_record_error(session, action, target, error):
     session.add_error(message)
 
 
+def _same_target(click, other):
+    """Whether two click events are on the same element (the same locator)."""
+    return (click.data.get("xpath"), click.data.get("shadow_selector")) == \
+        (other.data.get("xpath"), other.data.get("shadow_selector"))
+
+
 def main(session):
     """
     Consumes events from the event bus and logs them for the given session,
     until event_bus.stop() unblocks it so the thread can exit cleanly.
 
-    An address the page went to is written only when something else follows,
-    and only the last of several in a row: a page that moves on by itself (a
-    redirect from a script, a single-page app adding to its address as it
-    loads) passes through addresses the replay may not stop at long enough
-    to check, and ends where the next step happens.
+    One step at a time is held back until the next event says what it is:
+    - An address the page went to is written only when something else
+      follows, and only the last of several in a row: a page that moves on by
+      itself (a redirect from a script, a single-page app adding to its
+      address as it loads) passes through addresses the replay may not stop
+      at long enough to check, and ends where the next step happens.
+    - A click is the first click of a double click if a double click on the
+      same element comes next (content.js reports the first click when it
+      happens, and the double click after): the two become one step. A
+      double click on another element is the second click landing there
+      after the first changed the page (an "Edit" that turns into "Save"):
+      that element got one click, so it is a click.
     @param session: the session_recorder.Session these events belong to
     """
     last_voice_command = {}
-    pending_address = None
+    pending = None
 
-    def write_pending_address():
-        nonlocal pending_address
-        if pending_address is None:
-            return
-        address, pending_address = pending_address, None
+    def write(step_event):
         try:
-            log_step(session, address)
+            log_step(session, step_event)
         except Exception as error:
             _log_and_record_error(session, "step", session.test_file, error)
+
+    def write_pending():
+        nonlocal pending
+        if pending is not None:
+            held, pending = pending, None
+            write(held)
 
     while True:
         event = event_bus.consume()
         if event_bus.is_stop_signal(event):
-            write_pending_address()
+            write_pending()
             break
 
         if is_voice_echo(event, last_voice_command):
@@ -131,11 +147,20 @@ def main(session):
             _log_and_record_error(session, "event", session.events_file, error)
 
         if event.type == "address":
-            pending_address = event
-            continue
-        if feature_writer.to_gherkin_step(event):
-            write_pending_address()
-        try:
-            log_step(session, event)
-        except Exception as error:
-            _log_and_record_error(session, "step", session.test_file, error)
+            if pending is None or pending.type != "address":
+                write_pending()
+            pending = event
+        elif event.type == "click" and event.data.get("double") is True:
+            if pending is not None and pending.type == "click" and _same_target(pending, event):
+                pending = None  # its first click, which the double click makes again
+                write(event)
+            else:
+                write_pending()
+                write(event_model.Event(event.source, event.type, {**event.data, "double": False}, event.timestamp))
+        elif event.type == "click":
+            write_pending()
+            pending = event
+        else:
+            if feature_writer.to_gherkin_step(event):
+                write_pending()
+            write(event)
