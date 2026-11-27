@@ -136,6 +136,28 @@ module.exports = [
         },
     },
     {
+        name: 'busy',
+        start: '/busy',
+        covers: 'what a person waits for or clicks anyway: a cover while the page loads, buttons disabled until ready '
+            + '(one through its <fieldset>), a field with its label over it, a button that never stops moving',
+        async act(page, browser) {
+            await page.waitForSelector('#cover', { state: 'detached' });   // the person waits for "Loading..." to go
+            await page.click('text=Continue');
+            await page.waitForSelector('#save:enabled');                  // and for Save to be usable
+            await browser.pause(300);
+            await page.click('text=Save');
+            await browser.pause();
+            await page.click('#email-label');                             // the label over the empty field
+            await page.keyboard.type('ana@example.com');
+            await page.click('text=Continue');                            // leaving the field
+            await page.waitForSelector('#join:enabled');
+            await browser.pause(300);
+            await page.click('text=Join');
+            await browser.pause();
+            await page.click('#offer', { force: true });                  // a person clicks it while it moves
+        },
+    },
+    {
         name: 'editor',
         start: '/editor',
         covers: 'text typed into a rich text editor (contenteditable), Escape in it, a click elsewhere',

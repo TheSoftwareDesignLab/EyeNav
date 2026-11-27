@@ -544,7 +544,7 @@ test('an xpath step waits for an element that renders late, then acts on it', as
     const steps = loadSteps();
     await steps['I click on tag with xpath {string}'].call({ driver: makeDriver(log, { renderAfterCalls: 4 }) }, '//*[@id="late"]');
 
-    assert.deepEqual(names(log), ['waitUntil', 'click']);
+    assert.deepEqual(names(log), ['waitUntil', 'waitUntil', 'execute', 'execute', 'click']);
 });
 
 test('an xpath step acts on the first visible match, skipping copies the page keeps hidden', async () => {
@@ -577,8 +577,8 @@ test('a click recorded where it landed is replayed at that point, not at the cen
     const driver = makeDriver(log, { size: { width: 1280, height: 492 }, box: { left: 0, top: 100, width: 1280, height: 492 } });
     await steps['I click on tag with xpath {string} at {int},{int} from its center'].call({ driver }, '//*[@id="block-bannerhome"]', -320, 85);
 
-    assert.deepEqual(names(log), ['waitUntil', 'execute', 'click']);
-    assert.deepEqual(plain(log[2][1]), { x: -320, y: 85 });
+    assert.deepEqual(names(log), ['waitUntil', 'execute', 'waitUntil', 'execute', 'execute', 'click']);
+    assert.deepEqual(plain(log.find(entry => entry[0] === 'click')[1]), { x: -320, y: 85 });
     assert.deepEqual(page.calls, [], 'the point is already on screen');
 });
 
@@ -707,7 +707,7 @@ test('typing into a field waits for it, focuses it, clears it, then types', asyn
     const steps = loadSteps();
     await steps['I type {string} into field with xpath {string}'].call({ driver: makeDriver(log, { renderAfterCalls: 2 }) }, 'hello', '//input');
 
-    assert.deepEqual(names(log), ['waitUntil', 'click', 'execute', 'clearValue', 'keys']);
+    assert.deepEqual(names(log), ['waitUntil', 'waitUntil', 'execute', 'execute', 'click', 'execute', 'clearValue', 'keys']);
 });
 
 test('typing into a rich text editor first selects and deletes what it holds, which clearValue cannot', async () => {
@@ -767,7 +767,7 @@ test('a transparent element (opacity 0) that takes up space is ready to be click
     // WebdriverIO's isDisplayed() calls these hidden and waited for them forever.
     const log = [];
     await loadSteps()['I click on tag with xpath {string}'].call({ driver: makeDriver(log) }, '//*[@id="carousel"]/div[8]/span[1]');
-    assert.deepEqual(names(log), ['waitUntil', 'click']);
+    assert.deepEqual(names(log), ['waitUntil', 'waitUntil', 'execute', 'execute', 'click']);
 });
 
 test('an element with no size (display: none) or visibility: hidden is waited for, then fails clearly', async () => {
@@ -784,8 +784,9 @@ test('an element with no size (display: none) or visibility: hidden is waited fo
 test('shadow selector steps look the element up through shadow roots, and wait for it', async () => {
     const steps = loadSteps();
     for (const [pattern, action] of [
-        ['I scroll until I can see the element with shadow selector {string}', 'scrollIntoView'],
-        ['I click on tag with shadow selector {string}', 'click'],
+        ['I scroll until I can see the element with shadow selector {string}', ['scrollIntoView']],
+        // A click first waits until its element can take it: one wait, two looks at the page.
+        ['I click on tag with shadow selector {string}', ['waitUntil', 'execute', 'execute', 'click']],
     ]) {
         const log = [];
         const driver = makeDriver(log);
@@ -794,7 +795,7 @@ test('shadow selector steps look the element up through shadow roots, and wait f
 
         await steps[pattern].call({ driver }, 'button[data-testid="uc-accept-all-button"]');
         assert.deepEqual(log[0], ['$', '>>>button[data-testid="uc-accept-all-button"]'], pattern);
-        assert.deepEqual(names(log).slice(1), ['waitForExist', 'waitUntil', action], pattern);
+        assert.deepEqual(names(log).slice(1), ['waitForExist', 'waitUntil', ...action], pattern);
     }
 });
 
@@ -915,6 +916,6 @@ test('href and id steps wait for their element before clicking', async () => {
     for (const [pattern, arg] of [['I click on tag with href {string}', '/x'], ['I click on tag with id {string}', 'go']]) {
         const log = [];
         await loadSteps()[pattern].call({ driver: makeDriver(log) }, arg);
-        assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'click'], pattern);
+        assert.deepEqual(names(log), ['waitForExist', 'waitUntil', 'waitUntil', 'execute', 'execute', 'click'], pattern);
     }
 });

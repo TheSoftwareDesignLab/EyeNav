@@ -365,6 +365,10 @@ function loadPanel({ start = 200, stopOk = true } = {}) {
 
 // globals: what the page's own window reports (innerWidth, devicePixelRatio, ...)
 // to functions the steps run in the page through driver.execute.
+// What the fake page has at the point a click would go (document.elementFromPoint):
+// the element the step acts on, unless a driver was made with something covering it.
+const pointer = { at: null };
+
 function loadStepsWithPage(globals = {}) {
     const steps = {};
     const page = {
@@ -380,6 +384,9 @@ function loadStepsWithPage(globals = {}) {
         console,
         URL,
         URLSearchParams,
+        innerWidth: 1280,
+        innerHeight: 720,
+        document: { elementFromPoint: () => pointer.at },
     };
     Object.defineProperties(sandbox, Object.getOwnPropertyDescriptors(globals));
     vm.createContext(sandbox);
@@ -396,6 +403,7 @@ function loadSteps() {
 function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visible', box } = {}) {
     return {
         selector: '//fake',
+        isConnected: true,
         waitForExist: async (options) => { log.push(['waitForExist', options]); },
         getSize: async () => size,
         getCSSProperty: async (name) => ({ property: name, value: name === 'visibility' ? visibility : '' }),
@@ -419,8 +427,11 @@ function makeElement(log, { size = { width: 40, height: 40 }, visibility = 'visi
 
 // $$ answers [] until `renderAfterCalls` lookups have happened, like WebdriverIO
 // does for an element a slow request has not rendered yet.
-function makeDriver(log, { renderAfterCalls = 0, size, visibility, box } = {}) {
+// covering: what is on top of the element at the point a click would go, or
+// a function of how many times the page was looked at (a cover that goes away).
+function makeDriver(log, { renderAfterCalls = 0, size, visibility, box, covering } = {}) {
     let lookups = 0;
+    let looks = 0;
     const element = makeElement(log, { size, visibility, box });
     return {
         $$: async () => (++lookups > renderAfterCalls ? [element] : []),
@@ -434,7 +445,12 @@ function makeDriver(log, { renderAfterCalls = 0, size, visibility, box } = {}) {
         },
         keys: async (text) => { log.push(['keys', text]); },
         // Runs the page-side function for real, against the sandbox's fake window.
-        execute: async (fn, ...args) => { log.push(['execute']); return fn(...args); },
+        execute: async (fn, ...args) => {
+            log.push(['execute']);
+            const cover = typeof covering === 'function' ? covering(++looks) : covering;
+            pointer.at = cover || args[0];
+            return fn(...args);
+        },
         pause: async (ms) => { log.push(['pause', ms]); },
     };
 }

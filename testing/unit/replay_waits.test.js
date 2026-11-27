@@ -151,6 +151,101 @@ test('Escape is pressed in the page, and a reload goes through the driver hooks.
     assert.deepEqual(log, [['keys', 'Escape'], ['refresh']]);
 });
 
+// ------------------------------------------------------ a click that can land
+
+const cover = { localName: 'div', id: 'cover', className: 'overlay', textContent: ' Loading... ' };
+const click = (driver) => loadSteps()['I click on tag with xpath {string}'].call({ driver }, '//button[normalize-space()="Continue"]');
+
+test('a click waits for a cover over its element to go, then clicks', async () => {
+    // A click sent under the cover landed on it: nothing happened, and the step passed.
+    const log = [];
+    await click(makeDriver(log, { covering: (look) => (look <= 3 ? cover : null) }));
+    // 3 looks covered; on the 4th it is free, in the same place as on the 3rd.
+    assert.equal(names(log).filter(name => name === 'execute').length, 4);
+    assert.equal(names(log).at(-1), 'click');
+});
+
+test('a click whose element stays covered fails saying what covers it, and does not click', async () => {
+    const log = [];
+    const driver = makeDriver(log, { covering: cover });
+    driver.$$ = async () => [Object.assign(await driver.$(), { selector: '//button[normalize-space()="Continue"]' })];
+    await assert.rejects(click(driver),
+        /Could not click \/\/button\[normalize-space\(\)="Continue"\]: it is under <div id="cover" class="overlay"> "Loading\.\.\." \(waited 10 s\)/);
+    assert.equal(names(log).includes('click'), false);
+});
+
+test('a click waits for a disabled button to be enabled', async () => {
+    const log = [];
+    let element;
+    const driver = makeDriver(log, { covering: (look) => { element.disabled = look < 4; return null; } });
+    element = await driver.$();
+    await click(driver);
+    assert.equal(names(log).at(-1), 'click');
+
+    let stuck;
+    const neverEnabled = makeDriver([], { covering: () => { stuck.disabled = true; return null; } });
+    stuck = await neverEnabled.$();
+    await assert.rejects(click(neverEnabled), /it is disabled/);
+});
+
+test('a click waits for its element to stop moving (sliding in)', async () => {
+    const log = [];
+    const driver = makeDriver(log);
+    const element = await driver.$();
+    let left = 0;
+    element.getBoundingClientRect = () => ({ left: Math.min(left += 50, 200), top: 10, width: 40, height: 40 });
+    await click(driver);
+    assert.equal(names(log).at(-1), 'click');
+    // One that never stops is clicked after STILL_LOOKS looks (the endless-animation test below).
+});
+
+test("a field's own label over it takes the click for it: a floating label on an empty field", async () => {
+    const log = [];
+    let field;
+    const driver = makeDriver(log, { covering: () => ({ localName: 'label', textContent: 'Email', control: field }) });
+    field = await driver.$();
+    await loadSteps()['I type {string} into field with xpath {string}'].call({ driver }, 'ana@example.com', '//input[@name="email"]');
+    assert.deepEqual(log.find(entry => entry[0] === 'keys'), ['keys', 'ana@example.com']);
+
+    // Another label is no help.
+    await assert.rejects(click(makeDriver([], { covering: () => ({ localName: 'label', textContent: 'Other', control: {} }) })), /it is under <label> "Other"/);
+});
+
+test('an element that never stops moving (an endless animation) is clicked once it has had time to settle, if nothing covers it', async () => {
+    // A "pulsing" button: it never holds still, but a click at its middle lands on it.
+    const log = [];
+    const driver = makeDriver(log);
+    const element = await driver.$();
+    let size = 40;
+    element.getBoundingClientRect = () => ({ left: 10, top: 10, width: size += 1, height: 40 });
+    await click(driver);
+    assert.equal(names(log).at(-1), 'click');
+});
+
+test('a button inside a disabled group (fieldset disabled) is waited for, though it says nothing itself', async () => {
+    let element;
+    const driver = makeDriver([], { covering: () => null });
+    element = await driver.$();
+    element.matches = (selector) => selector === ':disabled';
+    await assert.rejects(click(driver), /it is disabled/);
+});
+
+test("what is under the click point may be inside the element, or inside a shadow root it holds", async () => {
+    const log = [];
+    let element;
+    const driver = makeDriver(log, { covering: () => ({ localName: 'span', parentNode: element }) });   // the text of a button
+    element = await driver.$();
+    await click(driver);
+    assert.equal(names(log).at(-1), 'click');
+
+    // A cookie banner's button: the page only says the banner's host is there.
+    const target = await makeDriver([]).$();
+    const host = { localName: 'cookie-banner', shadowRoot: { elementFromPoint: () => target } };
+    const shadowDriver = makeDriver([], { covering: () => host });
+    shadowDriver.$ = async () => target;
+    await loadSteps()['I click on tag with shadow selector {string}'].call({ driver: shadowDriver }, 'button[data-testid="accept"]');
+});
+
 // ------------------------------------------------- Kraken's screenshot after each step
 
 /** hooks.js's own functions, with Cucumber and Kraken stubbed: its Before and After are only registered. */

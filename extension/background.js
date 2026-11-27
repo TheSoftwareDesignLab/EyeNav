@@ -98,12 +98,21 @@ function setRecording(value) {
   }));
 }
 
-// The reports pages send, handled one at a time in the order they arrive.
-// content.js sends each one at once, without waiting for the one before (a
-// click that loads another page would end the page first), and handling one
-// waits on things - whether a session records, the session's tabs - that can
-// take longer for one report than for the next.
-let pageReports = Promise.resolve();
+// What pages report and what the browser does to them (navigations),
+// handled one at a time in the order it arrives here. content.js sends each
+// report at once, without waiting for the one before (a click that loads
+// another page would end the page first), and handling one waits on things -
+// whether a session records, the session's tabs, the backend's answer - that
+// can take longer for one than for the next. A click always arrives before
+// the page it loads, so in this order the new page's address is written
+// after the click; handled each on its own, it got ahead of it.
+let inArrivalOrder = Promise.resolve();
+
+/** Runs `task` once everything that arrived before it has been handled. */
+function afterWhatArrivedBefore(task) {
+  inArrivalOrder = inArrivalOrder.then(task).catch((error) => console.error('EyeNav: could not record:', error));
+  return inArrivalOrder;
+}
 
 function relayReportToBackend(message, sender, sendResponse) {
   if (!REPORT_ENDPOINTS.has(message.endpoint)) {
@@ -111,7 +120,7 @@ function relayReportToBackend(message, sender, sendResponse) {
     return;
   }
 
-  pageReports = pageReports.then(() => isRecording()
+  afterWhatArrivedBefore(() => isRecording()
     .then((active) => {
       if (!active) {
         // Not an error: the backend would drop it too. Reported as accepted
@@ -449,7 +458,7 @@ async function recordBrowserStep(details) {
 
 function handleHistoryNavigation(details) {
   if (details.frameId !== 0) return Promise.resolve();
-  return queueTabHistory(details.tabId, () => recordHistoryNavigation(details));
+  return afterWhatArrivedBefore(() => queueTabHistory(details.tabId, () => recordHistoryNavigation(details)));
 }
 
 // Navigations to another document, and within one (a single-page app's
@@ -540,14 +549,16 @@ function actingIn(tabId) {
   });
 }
 
-chrome.webNavigation.onCreatedNavigationTarget.addListener(tabOpened);
+// In the order things arrive, like what pages report (afterWhatArrivedBefore):
+// a tab a page's own button closes is closed after that click, not before.
+chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => afterWhatArrivedBefore(() => tabOpened(details)));
 
 // Brought to the front, even if nothing is done in it until a voice command.
-chrome.tabs.onActivated.addListener(({ tabId }) => { actingIn(tabId); });
+chrome.tabs.onActivated.addListener(({ tabId }) => afterWhatArrivedBefore(() => actingIn(tabId)));
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabQueues.delete(tabId);
   pageMovedAt.delete(tabId);
   chrome.storage.session.remove(TAB_HISTORY_KEY + tabId);
-  tabClosed(tabId);
+  afterWhatArrivedBefore(() => tabClosed(tabId));
 });

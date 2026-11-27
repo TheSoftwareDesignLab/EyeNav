@@ -190,13 +190,104 @@ async function resolveShadowElement(driver, selector) {
     return element;
 }
 
+// How long a click waits for its target to take it: not under something
+// else (a "Loading..." cover, a banner, a dialog still closing), not moving
+// (sliding in), not disabled (a button waiting for what it needs).
+const CLICKABLE_WAIT_MS = 10000;
+const NOT_CLICKABLE = 'not clickable';
+// How often a click looks whether its target can take it, and for how many
+// looks it waits for the target to hold still: one that never does (an
+// endless "pulse" animation) is clicked anyway after that, if nothing covers
+// it - a click at its middle lands on it all the same.
+const CLICKABLE_LOOK_MS = 100;
+const STILL_LOOKS = 20;
+
+/**
+ * In the page: whether `target` would take a click at its center plus
+ * dx,dy, as the recorded click did - what is at that point is the target,
+ * inside it (through shadow roots too), or a label of it (a floating label
+ * over an empty field passes the click to its field) - and where it is, to
+ * tell whether it is still moving. Disabled includes being in a disabled
+ * <fieldset>, which the element itself doesn't say. Scrolls it into view first if that point is off screen,
+ * as the click itself would.
+ * @param {Element} target
+ * @param {number} dx
+ * @param {number} dy
+ * @returns {{where: ?string, problem: ?string}} problem is null if it would take the click
+ */
+function clickabilityInPage(target, dx, dy) {
+    const describe = (node) => {
+        const text = (node.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+        const id = node.id ? ` id="${node.id}"` : '';
+        const classes = typeof node.className === 'string' && node.className.trim() ? ` class="${node.className.trim()}"` : '';
+        return `<${node.localName}${id}${classes}>${text ? ` "${text}"` : ''}`;
+    };
+    if (!target.isConnected) return { where: null, problem: 'it is no longer on the page' };
+    const pointOf = () => {
+        const box = target.getBoundingClientRect();
+        return { box, x: box.left + box.width / 2 + dx, y: box.top + box.height / 2 + dy };
+    };
+    let point = pointOf();
+    if (point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight) {
+        target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        point = pointOf();
+    }
+    const where = [point.box.left, point.box.top, point.box.width, point.box.height].map(Math.round).join(',');
+    if (target.disabled === true || (typeof target.matches === 'function' && target.matches(':disabled'))) {
+        return { where, problem: 'it is disabled' };
+    }
+    let hit = document.elementFromPoint(point.x, point.y);
+    while (hit && hit.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(point.x, point.y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+    }
+    for (let node = hit; node; node = node.parentNode || node.host) {
+        if (node === target || (node.localName === 'label' && node.control === target)) return { where, problem: null };
+    }
+    return { where, problem: hit ? `it is under ${describe(hit)}` : 'there is nothing at its place on the page' };
+}
+
+/**
+ * Clicks `element` once it would take the click the way the recorded one
+ * did, as a person waits for it: not under something else, still in the
+ * same place on two looks in a row (for up to STILL_LOOKS looks), not
+ * disabled. A click sent before then
+ * lands on whatever covers it, or on a disabled button, and nothing happens
+ * - while the step still passes. If it doesn't get there in
+ * CLICKABLE_WAIT_MS, the step fails saying why, instead of clicking anyway.
+ * @param {WebdriverIO.Browser} driver
+ * @param {WebdriverIO.Element} element
+ * @param {{x: number, y: number}} [offset] - from its center, for a click on something that isn't a control
+ */
+async function clickWhenClickable(driver, element, offset) {
+    const dx = offset ? offset.x : 0;
+    const dy = offset ? offset.y : 0;
+    let state = null;
+    let previousPlace;
+    let looks = 0;
+    try {
+        await driver.waitUntil(async () => {
+            state = await driver.execute(clickabilityInPage, element, dx, dy);
+            const still = state.where !== null && state.where === previousPlace;
+            previousPlace = state.where;
+            if (!state.problem && !still && ++looks < STILL_LOOKS) state = { ...state, problem: 'it kept moving' };
+            return !state.problem;
+        }, { timeout: CLICKABLE_WAIT_MS, interval: CLICKABLE_LOOK_MS, timeoutMsg: NOT_CLICKABLE });
+    } catch (error) {
+        if (error.message !== NOT_CLICKABLE) throw error;
+        throw new Error(`Could not click ${element.selector}: ${state.problem} (waited ${CLICKABLE_WAIT_MS / 1000} s)`);
+    }
+    return offset ? element.click(offset) : element.click();
+}
+
 // A click is recorded with one locator, the xpath its scroll step uses too
 // (feature_writer.py). Older recordings click by href or id instead: these
 // two steps keep them replaying.
 Given('I click on tag with href {string}', async function (href) {
     const element = await this.driver.$(`a[href=${cssString(fromFeature(href))}]`);
     await waitUntilReady(element);
-    return await element.click();
+    return await clickWhenClickable(this.driver, element);
 });
 
 Given('I click on tag with id {string}', async function (id) {
@@ -204,14 +295,14 @@ Given('I click on tag with id {string}', async function (id) {
     // like ":" (skip-button:2) that a #id selector reads as something else.
     const element = await this.driver.$(`[id=${cssString(fromFeature(id))}]`);
     await waitUntilReady(element);
-    return await element.click();
+    return await clickWhenClickable(this.driver, element);
 });
 
 
 Given('I click on tag with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, fromFeature(xpath));
     if (await isArea(element)) return await clickArea(this.driver, element);
-    return await element.click();
+    return await clickWhenClickable(this.driver, element);
 });
 
 /** An offset kept inside an element of `size` pixels, in case it is smaller than when it was recorded. */
@@ -245,7 +336,7 @@ async function clickAtOffset(driver, element, x, y) {
             window.scrollBy({ left: pointX - innerWidth / 2, top: pointY - innerHeight / 2, behavior: 'instant' });
         }
     }, element, offsetX, offsetY);
-    return element.click({ x: offsetX, y: offsetY });
+    return clickWhenClickable(driver, element, { x: offsetX, y: offsetY });
 }
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
@@ -280,7 +371,7 @@ Given('I scroll until I can see the element with shadow selector {string}', asyn
 
 Given('I click on tag with shadow selector {string}', async function (selector) {
     const element = await resolveShadowElement(this.driver, fromFeature(selector));
-    return await element.click();
+    return await clickWhenClickable(this.driver, element);
 });
 
 Given('I click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
@@ -316,7 +407,7 @@ Given('I input {string}', async function (text) {
 
 Given('I type {string} into field with xpath {string}', async function (text, xpath) {
     const element = await resolveXpathElement(this.driver, fromFeature(xpath));
-    await element.click();
+    await clickWhenClickable(this.driver, element);
     // The recording holds the field's whole text: what was there before
     // (autofill, a default value, text recorded in an earlier step) is
     // cleared, or the replay would append to it.

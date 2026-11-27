@@ -115,6 +115,41 @@ const PAGES = {
         <div style="height: 2500px"></div>
         <button onclick="${send('/long/bottom')}">At the bottom</button>`),
 
+    // A page still getting ready: a cover over it while it loads, buttons
+    // disabled until what they need has arrived (one through its <fieldset>),
+    // a field with its label over it while empty, a button that never stops
+    // moving (like a news ticker).
+    '/busy': () => page('Busy', `
+        <style>
+            @keyframes drift { from { transform: translateX(0); } to { transform: translateX(30px); } }
+            #offer { animation: drift 1s linear infinite; }
+        </style>
+        <button id="continue">Continue</button>
+        <button id="save" disabled>Save</button>
+        <div style="position: relative; width: 260px; margin: 12px 0">
+            <input id="email" name="email" style="width: 240px; padding: 6px">
+            <label for="email" id="email-label" style="position: absolute; inset: 0; padding: 8px; color: #777">Email</label>
+        </div>
+        <fieldset id="group" disabled><button id="join">Join</button></fieldset>
+        <button id="offer">Offer!</button>
+        <div id="cover" style="position: fixed; inset: 0; background: rgba(255, 255, 255, .9); padding: 40px">Loading...</div>
+        <script>
+            setTimeout(() => document.getElementById('cover').remove(), 1500);
+            document.getElementById('continue').addEventListener('click', () => {
+                ${send('/busy/continue')};
+                setTimeout(() => { document.getElementById('save').disabled = false; }, 1000);
+            });
+            document.getElementById('save').addEventListener('click', () => ${send('/busy/saved')});
+            const email = document.getElementById('email');
+            email.addEventListener('input', () => { document.getElementById('email-label').hidden = email.value !== ''; });
+            email.addEventListener('change', () => {
+                ${send('/busy/email')};
+                setTimeout(() => { document.getElementById('group').disabled = false; }, 1000);
+            });
+            document.getElementById('join').addEventListener('click', () => ${send('/busy/joined')});
+            document.getElementById('offer').addEventListener('click', () => ${send('/busy/offer')});
+        </script>`),
+
     // A rich text editor (contenteditable) whose text a button sends.
     '/editor': () => page('Editor', `
         <div id="editor" contenteditable="true" style="border: 1px solid; min-height: 80px; padding: 8px"></div>

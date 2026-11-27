@@ -475,6 +475,33 @@ test('where a link, Back or a single-page app took the page is reported for the 
     assert.deepEqual(background.steps(), ['/address-info', '/address-info', '/history-info', '/history-info', '/address-info']);
 });
 
+test("a tab closed right after a click in it is closed after that click, even when the click is answered slowly", async () => {
+    // A page's own "Close window" button: the click, then the tab going away.
+    const background = loadBackground({ held: ['/tag-info'] });
+    background.startSession(1);
+    await background.openTab(1, 2);
+    for (let i = 0; i < 30; i++) await flush();
+    background.reportFrom(2, '/tag-info');
+    background.closeTab(2);
+    for (let i = 0; i < 30; i++) await flush();
+    background.answer('/tag-info');
+    for (let i = 0; i < 30; i++) await flush();
+    assert.deepEqual(background.steps().filter(step => step !== '/address-info'), ['/tag-info', 'close 2']);
+});
+
+test('the address a click took the page to is written after that click, even when the text typed before it is answered slowly', async () => {
+    // A search suggestion: the text typed, the click, then the new page. The
+    // reports wait for one another; the new page's address got ahead of the click.
+    const background = loadBackground({ held: ['/input-info'] });
+    background.reportFrom(1, '/input-info');
+    background.reportFrom(1, '/tag-info');
+    background.navigate('https://site.test/results?q=civil');
+    for (let i = 0; i < 30; i++) await flush();
+    background.answer('/input-info');
+    for (let i = 0; i < 30; i++) await flush();
+    assert.deepEqual(background.steps(), ['/input-info', '/tag-info', '/address-info']);
+});
+
 test("the value of a secret in an address never leaves the browser: a password sent by GET, a sign-in code, a token", async () => {
     const background = loadBackground({ sessionActive: false, tabUrl: 'https://site.test/a' });
     background.startSession(1);
