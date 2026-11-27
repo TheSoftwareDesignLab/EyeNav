@@ -118,11 +118,12 @@ const PAGES = {
     // A page still getting ready: a cover over it while it loads, buttons
     // disabled until what they need has arrived (one through its <fieldset>),
     // a field with its label over it while empty, a button that never stops
-    // moving (like a news ticker).
+    // moving.
     '/busy': () => page('Busy', `
         <style>
-            @keyframes drift { from { transform: translateX(0); } to { transform: translateX(30px); } }
-            #offer { animation: drift 1s linear infinite; }
+            /* Round and round, smoothly: never in the same place twice in a row, never jumping. */
+            @keyframes orbit { from { transform: rotate(0deg) translateX(15px) rotate(0deg); } to { transform: rotate(360deg) translateX(15px) rotate(-360deg); } }
+            #offer { animation: orbit 2s linear infinite; }
         </style>
         <button id="continue">Continue</button>
         <button id="save" disabled>Save</button>

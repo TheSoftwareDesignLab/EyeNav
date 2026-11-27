@@ -429,6 +429,97 @@ function clickOffset(element, event) {
     };
 }
 
+// The longest name a description keeps: enough to tell two buttons apart.
+const MAX_DESCRIPTION_NAME_LENGTH = 60;
+
+/**
+ * What a role="..." on the element says it is, in the one-word roles a step
+ * names what it acts on with (ELEMENT_ROLES in backend/main.py).
+ */
+const ARIA_ROLES = {
+    button: 'button', link: 'link', checkbox: 'checkbox', radio: 'radio', switch: 'switch', tab: 'tab',
+    menuitem: 'menuitem', option: 'option', textbox: 'field', searchbox: 'field', combobox: 'dropdown', listbox: 'dropdown', img: 'image',
+};
+
+function roleOf(element) {
+    const aria = (element.getAttribute('role') || '').trim().split(/\s+/)[0];
+    if (ARIA_ROLES[aria]) return ARIA_ROLES[aria];
+    if (element.isContentEditable) return 'field';
+    const tag = tagOf(element);
+    const type = (element.getAttribute('type') || '').toLowerCase();
+    if (tag === 'a' || tag === 'area') return 'link';
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'select') return 'dropdown';
+    if (tag === 'textarea') return 'field';
+    if (tag === 'img' || tag === 'svg') return 'image';
+    if (tag === 'label') return 'label';
+    if (tag === 'option') return 'option';
+    if (tag === 'input') {
+        if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
+        if (type === 'checkbox') return 'checkbox';
+        if (type === 'radio') return 'radio';
+        return 'field';
+    }
+    return 'element';
+}
+
+/**
+ * The words of a label, without the text of a control it holds: a
+ * <label>Country <select>...</select></label> is "Country", not the
+ * options' text after it, and a <textarea> inside one holds text, not words
+ * that name it.
+ */
+function labelWords(label) {
+    let words = '';
+    for (const child of label.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) words += child.textContent;
+        else if (child.nodeType === Node.ELEMENT_NODE && !['input', 'select', 'textarea'].includes(tagOf(child))) words += labelWords(child);
+    }
+    return words;
+}
+
+/**
+ * The name a person would call the element by: its aria-label, the text of
+ * what aria-labelledby points to, a field's label, what it shows (a link's or
+ * button's text, an <input> button's value; for one that only shows an
+ * image, the image's alt), its own alt, its title, a field's placeholder.
+ * Never what was typed into a field, and never the text of something that
+ * isn't a control (a whole section's text would be the page's).
+ */
+function nameOf(element) {
+    const clean = (text) => (text || '').replace(/\s+/g, ' ').trim();
+    const root = typeof element.getRootNode === 'function' ? element.getRootNode() : document;
+    const labelledBy = (element.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map(id => (root.getElementById ? root.getElementById(id) : document.getElementById(id)))
+        .filter(Boolean).map(node => clean(node.textContent)).join(' ');
+    const fieldLabel = element.labels && element.labels.length ? clean(labelWords(element.labels[0])) : '';
+    const tag = tagOf(element);
+    const isInputButton = tag === 'input' && ['button', 'submit', 'reset'].includes((element.getAttribute('type') || '').toLowerCase());
+    let shown = '';
+    if (isInputButton) shown = clean(element.value);
+    else if (tag === 'label') shown = clean(labelWords(element));
+    else if (isIdentifiedByText(element) || tag === 'option') {
+        shown = visibleText(element);
+        const picture = !shown && typeof element.querySelector === 'function' ? element.querySelector('img[alt]') : null;
+        if (picture) shown = clean(picture.getAttribute('alt'));
+    }
+    const name = [clean(element.getAttribute('aria-label')), labelledBy, fieldLabel, shown, clean(element.getAttribute('alt')),
+        clean(element.getAttribute('title')), clean(element.getAttribute('placeholder'))].find(Boolean) || '';
+    return name.length > MAX_DESCRIPTION_NAME_LENGTH ? `${name.slice(0, MAX_DESCRIPTION_NAME_LENGTH - 1)}…` : name;
+}
+
+/**
+ * What a step names the element it acts on with, as a person would: its role
+ * (ELEMENT_ROLES) and its name (nameOf). The replay says it in what it
+ * reports - 'Could not click button "Save"' - so a failure says what it was
+ * about, not only where it was looked for.
+ * @param {Element} element
+ * @returns {{role: string, name: string}}
+ */
+function describeElement(element) {
+    return { role: roleOf(element), name: nameOf(element) };
+}
+
 /**
  * Everything the backend needs to turn a click on `element` (see
  * clickedElement) into replayable steps: one locator, which the replay both
@@ -442,7 +533,7 @@ function clickOffset(element, event) {
  * (clickOffset).
  * @param {Element} element
  * @param {MouseEvent} [event] the click, for where it landed
- * @returns {{tagName: string, xpath: ?string, shadowSelector: ?string, offsetX: ?number, offsetY: ?number}}
+ * @returns {{tagName: string, xpath: ?string, shadowSelector: ?string, offsetX: ?number, offsetY: ?number, role: string, name: string}}
  */
 function describeClickTarget(element, event) {
     let xpath = null;
@@ -459,5 +550,6 @@ function describeClickTarget(element, event) {
         shadowSelector,
         offsetX: offset ? offset.x : null,
         offsetY: offset ? offset.y : null,
+        ...describeElement(element),
     };
 }

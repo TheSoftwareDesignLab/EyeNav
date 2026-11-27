@@ -9,7 +9,7 @@ const globals = require('globals');
 const FROM_CONFIG = [
     'EYENAV_BACKEND_URL', 'EYENAV_WEBSOCKET_URL', 'EYENAV_CLEAN_ENVIRONMENT_FLAG', 'EYENAV_MESSAGE_TYPES', 'EYENAV_SURFACES',
 ];
-const FROM_LOCATOR = ['clickedElement', 'describeClickTarget', 'getXPath'];
+const FROM_LOCATOR = ['clickedElement', 'describeClickTarget', 'describeElement', 'getXPath'];
 const FROM_PANEL = ['loadEyeNavLocale', 'applyEyeNavTranslations', 'mergeEyeNavStrings', 'initEyeNavPanel'];
 // What locator.test.js calls inside its pages, where it loads locator.js and
 // the deep selector library the replay uses.

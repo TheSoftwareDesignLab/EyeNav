@@ -354,3 +354,76 @@ test('fields typed into get the same stable locators', { skip }, async () => {
 
     assert.deepEqual(xpaths, ['//input[@name="q"]', '//input[@placeholder="Correo"]', '//textarea[@aria-label="Comentario"]']);
 });
+
+test('each element is described as a person would call it: its role and its name', { skip }, async () => {
+    await open(`
+        <a href="/admisiones">  Admisiones
+            y  matrículas </a>
+        <button><svg></svg> Guardar</button>
+        <input type="submit" value="Enviar">
+        <label for="correo">Correo electrónico</label><input id="correo" type="email" value="ana@example.com">
+        <input type="password" aria-label="Contraseña" value="hunter2">
+        <input type="search" placeholder="Buscar un programa">
+        <label><input type="checkbox" id="news"> Quiero noticias</label>
+        <span id="pais-label">País</span><select aria-labelledby="pais-label"><option>Colombia</option></select>
+        <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Logo de la universidad" width="10" height="10">
+        <div role="button" aria-label="Cerrar aviso"></div>
+        <div id="editor" contenteditable="true" title="Comentario">Texto que escribí</div>
+        <section id="banner">Todo el texto de la portada, que no es un nombre</section>
+        <a href="/largo">${'Un enlace con un texto muy largo '.repeat(4)}</a>`);
+    const described = await page.evaluate(() => [
+        'a[href="/admisiones"]', 'button', 'input[type=submit]', '#correo', 'input[type=password]', 'input[type=search]',
+        '#news', 'select', 'img', '[role=button]', '#editor', '#banner', 'a[href="/largo"]',
+    ].map(selector => describeElement(document.querySelector(selector))));
+
+    assert.deepEqual(described, [
+        { role: 'link', name: 'Admisiones y matrículas' },
+        { role: 'button', name: 'Guardar' },
+        { role: 'button', name: 'Enviar' },                             // the text an <input> button shows
+        { role: 'field', name: 'Correo electrónico' },                  // its label, never what was typed
+        { role: 'field', name: 'Contraseña' },
+        { role: 'field', name: 'Buscar un programa' },
+        { role: 'checkbox', name: 'Quiero noticias' },
+        { role: 'dropdown', name: 'País' },
+        { role: 'image', name: 'Logo de la universidad' },
+        { role: 'button', name: 'Cerrar aviso' },
+        { role: 'field', name: 'Comentario' },                          // its title, not its text
+        { role: 'element', name: '' },                                  // a section's text is no name
+        { role: 'link', name: `${'Un enlace con un texto muy largo '.repeat(2).trim().slice(0, 59)}…` },
+    ]);
+    assert.equal(JSON.stringify(described).includes('hunter2'), false);
+    assert.equal(JSON.stringify(described).includes('ana@example.com'), false);
+});
+
+test('a click carries the description of what it was on', { skip }, async () => {
+    await open('<nav><a href="/es/admisiones"><span>Admisiones</span></a></nav>');
+    const click = await record('text=Admisiones');
+    assert.deepEqual([click.role, click.name], ['link', 'Admisiones']);
+});
+
+test('a label around its control names it by its own words, not by the text of the control inside', { skip }, async () => {
+    await open(`
+        <label>Country <select id="country"><option>Argentina</option><option>Colombia</option></select></label>
+        <label id="notes-label">Notes <textarea id="notes">text the page put there</textarea></label>`);
+    const described = await page.evaluate(() => ['#country', '#notes', '#notes-label']
+        .map(selector => describeElement(document.querySelector(selector))));
+    assert.deepEqual(described, [
+        { role: 'dropdown', name: 'Country' },
+        { role: 'field', name: 'Notes' },
+        { role: 'label', name: 'Notes' },
+    ]);
+});
+
+test('a link is named by what it shows before its title, and one that only shows an image by its alt', { skip }, async () => {
+    await open(`
+        <a id="home" href="/" title="Go to the home page">Home</a>
+        <a id="logo" href="/"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="University logo" width="10" height="10"></a>
+        <a id="icon" href="/x" title="Close"><svg width="10" height="10"></svg></a>`);
+    const described = await page.evaluate(() => ['#home', '#logo', '#icon']
+        .map(selector => describeElement(document.querySelector(selector))));
+    assert.deepEqual(described, [
+        { role: 'link', name: 'Home' },
+        { role: 'link', name: 'University logo' },
+        { role: 'link', name: 'Close' },
+    ]);
+});

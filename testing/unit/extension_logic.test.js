@@ -96,7 +96,8 @@ test('a click reports only what becomes a step, not the element text', async () 
     page.click();
     await flush();
 
-    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['offsetX', 'offsetY', 'shadowSelector', 'tagName', 'xpath']);
+    // role and name say what it is (describeElement); the name is never the text of something that isn't a control.
+    assert.deepEqual(Object.keys(page.sent[0].data).sort(), ['name', 'offsetX', 'offsetY', 'role', 'shadowSelector', 'tagName', 'xpath']);
 });
 
 test('text typed into a field that keeps the focus is reported before a click on a suggestion, once', async () => {
@@ -155,7 +156,7 @@ test('a click on the bare page background is not reported', async () => {
 test("a click on a label is reported once, not again for the browser's own click on its control", async () => {
     const page = loadContentScript();
     const checkbox = { nodeType: 1, tagName: 'INPUT', id: '', parentNode: null, getAttribute: () => null };
-    page.sandbox.__label = { nodeType: 1, tagName: 'LABEL', id: '', control: checkbox, parentNode: null, getAttribute: () => null };
+    page.sandbox.__label = { nodeType: 1, tagName: 'LABEL', id: '', control: checkbox, parentNode: null, childNodes: [], getAttribute: () => null };
     page.sandbox.__checkbox = checkbox;
 
     page.run('handleClick({ target: __label })');

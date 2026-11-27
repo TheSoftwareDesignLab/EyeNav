@@ -104,6 +104,27 @@ def _as_str(value):
     return value[:MAX_FIELD_LENGTH] if isinstance(value, str) else None
 
 
+# The roles a step names what it acts on with (describeElement in
+# extension/locator.js), and the longest name it keeps.
+ELEMENT_ROLES = {"button", "link", "field", "checkbox", "radio", "switch", "dropdown", "option", "tab",
+                 "menuitem", "image", "label", "element"}
+MAX_DESCRIPTION_NAME_LENGTH = 100
+
+
+def _as_description(data):
+    """
+    What a step names the element it acts on with - its role and name, as
+    content.js describes it - or an empty dict when it can't: an unknown
+    role, or no name (the step then says only where the element is). The
+    name is cut to MAX_DESCRIPTION_NAME_LENGTH and kept on one line.
+    """
+    role, name = _as_str(data.get('role')), _as_str(data.get('name'))
+    if role not in ELEMENT_ROLES or not name:
+        return {}
+    name = " ".join(name.split())[:MAX_DESCRIPTION_NAME_LENGTH]
+    return {"role": role, "name": name} if name else {}
+
+
 # Largest offset accepted, in either direction: a scroll position (a
 # right-to-left page scrolls to negative x) or where a click landed from its
 # element's center. Real pages are far smaller; the cap only keeps a hostile
@@ -251,7 +272,8 @@ def tag_info():
         "xpath": xpath,
         "shadow_selector": shadow_selector,
         "offset_x": offset_x,
-        "offset_y": offset_y})
+        "offset_y": offset_y,
+        **_as_description(data)})
     if error:
         return error
 
@@ -279,7 +301,8 @@ def input_info():
     error = _publish_browser_event("input", {
         "text": text,
         "id": element_id,
-        "xpath": xpath}, skip_in_modes=("eye_voice",))
+        "xpath": xpath,
+        **_as_description(data)}, skip_in_modes=("eye_voice",))
     if error:
         return error
 
@@ -440,7 +463,8 @@ def select_info():
         error = _publish_browser_event("select", {
             "text": text,
             "id": _as_str(data.get('id')),
-            "xpath": xpath})
+            "xpath": xpath,
+            **_as_description(data)})
         if error:
             return error
 

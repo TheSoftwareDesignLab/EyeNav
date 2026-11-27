@@ -43,7 +43,7 @@ test('choosing an option reports its visible text and the select', async () => {
     await flush();
 
     assert.deepEqual(page.endpoints(), ['/select-info']);
-    assert.deepEqual(plain(page.sent[0].data), { text: 'Costa Rica', id: 'country', xpath: '//*[@id="country"]' });
+    assert.deepEqual(plain(page.sent[0].data), { text: 'Costa Rica', id: 'country', xpath: '//*[@id="country"]', role: 'dropdown', name: '' });
 });
 
 test('a multiple-select is not reported, since its change only carries the final set', async () => {

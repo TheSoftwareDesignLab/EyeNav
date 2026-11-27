@@ -134,8 +134,9 @@ const XPATH_WAIT_TIMED_OUT = 'xpath wait timed out';
  * shows on a phone, and that copy can come first.
  * @param {WebdriverIO.Browser} driver
  * @param {string} xpath
+ * @param {?string} [what] - what the step calls it ('link "Second page"'), for what a failure says
  */
-async function resolveXpathElement(driver, xpath) {
+async function resolveXpathElement(driver, xpath, what) {
     let found = null;
     let matched = 0;
     try {
@@ -153,8 +154,8 @@ async function resolveXpathElement(driver, xpath) {
     } catch (error) {
         if (error.message !== XPATH_WAIT_TIMED_OUT) throw error;
         throw new Error(matched === 0
-            ? `No element found for xpath ${xpath} after ${ELEMENT_WAIT_TIMEOUT_MS}ms`
-            : `${matched} element(s) found for xpath ${xpath}, but none visible after ${ELEMENT_WAIT_TIMEOUT_MS}ms`);
+            ? `No ${what || 'element'} found for xpath ${xpath} after ${ELEMENT_WAIT_TIMEOUT_MS}ms`
+            : `${matched} element(s) found for xpath ${xpath}${what ? ` (the ${what})` : ''}, but none visible after ${ELEMENT_WAIT_TIMEOUT_MS}ms`);
     }
     return found;
 }
@@ -259,8 +260,9 @@ function clickabilityInPage(target, dx, dy) {
  * @param {WebdriverIO.Browser} driver
  * @param {WebdriverIO.Element} element
  * @param {{x: number, y: number}} [offset] - from its center, for a click on something that isn't a control
+ * @param {?string} [what] - what the step calls it, for what a failure says
  */
-async function clickWhenClickable(driver, element, offset) {
+async function clickWhenClickable(driver, element, offset, what) {
     const dx = offset ? offset.x : 0;
     const dy = offset ? offset.y : 0;
     let state = null;
@@ -276,7 +278,8 @@ async function clickWhenClickable(driver, element, offset) {
         }, { timeout: CLICKABLE_WAIT_MS, interval: CLICKABLE_LOOK_MS, timeoutMsg: NOT_CLICKABLE });
     } catch (error) {
         if (error.message !== NOT_CLICKABLE) throw error;
-        throw new Error(`Could not click ${element.selector}: ${state.problem} (waited ${CLICKABLE_WAIT_MS / 1000} s)`);
+        const target = what ? `${what} (${element.selector})` : element.selector;
+        throw new Error(`Could not click ${target}: ${state.problem} (waited ${CLICKABLE_WAIT_MS / 1000} s)`);
     }
     return offset ? element.click(offset) : element.click();
 }
@@ -299,10 +302,27 @@ Given('I click on tag with id {string}', async function (id) {
 });
 
 
+/**
+ * What a recorded step calls the element it acts on - 'link "Second page"',
+ * role then name (feature_writer.py) - which the step's failures say. Steps
+ * recorded without it name the element only by where it is.
+ */
+function named(role, name) {
+    return `${role} "${fromFeature(name)}"`;
+}
+
+async function clickByXpath(driver, xpath, what) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
+    if (await isArea(element)) return await clickArea(driver, element);
+    return await clickWhenClickable(driver, element, undefined, what);
+}
+
 Given('I click on tag with xpath {string}', async function (xpath) {
-    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
-    if (await isArea(element)) return await clickArea(this.driver, element);
-    return await clickWhenClickable(this.driver, element);
+    return await clickByXpath(this.driver, xpath);
+});
+
+Given('I click on {word} {string} with xpath {string}', async function (role, name, xpath) {
+    return await clickByXpath(this.driver, xpath, named(role, name));
 });
 
 /** An offset kept inside an element of `size` pixels, in case it is smaller than when it was recorded. */
@@ -323,8 +343,9 @@ function insideElement(offset, size) {
  * @param {WebdriverIO.Element} element
  * @param {number} x
  * @param {number} y
+ * @param {?string} [what] - what the step calls it, for what a failure says
  */
-async function clickAtOffset(driver, element, x, y) {
+async function clickAtOffset(driver, element, x, y, what) {
     const { width, height } = await element.getSize();
     const offsetX = insideElement(x, width);
     const offsetY = insideElement(y, height);
@@ -336,15 +357,23 @@ async function clickAtOffset(driver, element, x, y) {
             window.scrollBy({ left: pointX - innerWidth / 2, top: pointY - innerHeight / 2, behavior: 'instant' });
         }
     }, element, offsetX, offsetY);
-    return clickWhenClickable(driver, element, { x: offsetX, y: offsetY });
+    return clickWhenClickable(driver, element, { x: offsetX, y: offsetY }, what);
+}
+
+async function clickByXpathAt(driver, xpath, x, y, what) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
+    // An older recording of an <area> carries an offset from the empty box
+    // the browser reports for it, which is no offset at all.
+    if (await isArea(element)) return await clickArea(driver, element);
+    return await clickAtOffset(driver, element, x, y, what);
 }
 
 Given('I click on tag with xpath {string} at {int},{int} from its center', async function (xpath, x, y) {
-    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
-    // An older recording of an <area> carries an offset from the empty box
-    // the browser reports for it, which is no offset at all.
-    if (await isArea(element)) return await clickArea(this.driver, element);
-    return await clickAtOffset(this.driver, element, x, y);
+    return await clickByXpathAt(this.driver, xpath, x, y);
+});
+
+Given('I click on {word} {string} with xpath {string} at {int},{int} from its center', async function (role, name, xpath, x, y) {
+    return await clickByXpathAt(this.driver, xpath, x, y, named(role, name));
 });
 
 /**
@@ -374,16 +403,34 @@ Given('I click on tag with shadow selector {string}', async function (selector) 
     return await clickWhenClickable(this.driver, element);
 });
 
+Given('I click on {word} {string} with shadow selector {string}', async function (role, name, selector) {
+    const element = await resolveShadowElement(this.driver, fromFeature(selector));
+    return await clickWhenClickable(this.driver, element, undefined, named(role, name));
+});
+
 Given('I click on tag with shadow selector {string} at {int},{int} from its center', async function (selector, x, y) {
     const element = await resolveShadowElement(this.driver, fromFeature(selector));
     return await clickAtOffset(this.driver, element, x, y);
 });
 
-Given('I select {string} in the dropdown with xpath {string}', async function (optionText, xpath) {
-    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
+Given('I click on {word} {string} with shadow selector {string} at {int},{int} from its center', async function (role, name, selector, x, y) {
+    const element = await resolveShadowElement(this.driver, fromFeature(selector));
+    return await clickAtOffset(this.driver, element, x, y, named(role, name));
+});
+
+async function selectIn(driver, optionText, xpath, what) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
     // By visible text, as recorded: it reads the same in the .feature as on the
     // page, and survives an option's value being renumbered.
     return await element.selectByVisibleText(fromFeature(optionText));
+}
+
+Given('I select {string} in the dropdown with xpath {string}', async function (optionText, xpath) {
+    return await selectIn(this.driver, optionText, xpath);
+});
+
+Given('I select {string} in {word} {string} with xpath {string}', async function (optionText, role, name, xpath) {
+    return await selectIn(this.driver, optionText, xpath, named(role, name));
 });
 
 Given('I scroll the page to {int},{int}', async function (x, y) {
@@ -405,14 +452,22 @@ Given('I input {string}', async function (text) {
     return await this.driver.keys(fromFeature(text));
 });
 
-Given('I type {string} into field with xpath {string}', async function (text, xpath) {
-    const element = await resolveXpathElement(this.driver, fromFeature(xpath));
-    await clickWhenClickable(this.driver, element);
+async function typeInto(driver, text, xpath, what) {
+    const element = await resolveXpathElement(driver, fromFeature(xpath), what);
+    await clickWhenClickable(driver, element, undefined, what);
     // The recording holds the field's whole text: what was there before
     // (autofill, a default value, text recorded in an earlier step) is
     // cleared, or the replay would append to it.
-    await clearField(this.driver, element);
-    return await this.driver.keys(fromFeature(text));
+    await clearField(driver, element);
+    return await driver.keys(fromFeature(text));
+}
+
+Given('I type {string} into field with xpath {string}', async function (text, xpath) {
+    return await typeInto(this.driver, text, xpath);
+});
+
+Given('I type {string} into {word} {string} with xpath {string}', async function (text, role, name, xpath) {
+    return await typeInto(this.driver, text, xpath, named(role, name));
 });
 
 /**

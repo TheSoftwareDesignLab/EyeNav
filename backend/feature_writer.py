@@ -31,6 +31,19 @@ def escape_gherkin_string(value):
     )
 
 
+def _named(data):
+    """
+    What a step calls the element it acts on - 'link "Second page"' - when
+    the event says (role and name, see _as_description in main.py), or None.
+    The replay says it in what it reports, so a failure tells what it was
+    about, not only where it was looked for.
+    """
+    role, name = data.get("role"), data.get("name")
+    if isinstance(role, str) and role.isalpha() and isinstance(name, str) and name:
+        return f'{role} "{escape_gherkin_string(name)}"'
+    return None
+
+
 def to_gherkin_step(event):
     """
     Translates a captured Event into a Gherkin step, or None if this kind of
@@ -55,11 +68,13 @@ def to_gherkin_step(event):
         # replay looks up through every open shadow root (getShadowSelector
         # in extension/locator.js). It is used for both the scroll and the
         # click, the same way an xpath is below.
+        # Named when it can be (_named): 'I click on button "Save" with ...'.
+        what = _named(data) or "tag"
         shadow_selector = data.get("shadow_selector")
         if shadow_selector:
             selector = escape_gherkin_string(shadow_selector)
             return (f'\tAnd I scroll until I can see the element with shadow selector "{selector}"\n'
-                    f'\tAnd I click on tag with shadow selector "{selector}"{at}')
+                    f'\tAnd I click on {what} with shadow selector "{selector}"{at}')
 
         # Scrolled into view (centered, clear of sticky headers) and then
         # clicked by the same xpath: one locator per click, so the step can
@@ -69,7 +84,7 @@ def to_gherkin_step(event):
         if xpath:
             target = escape_gherkin_string(xpath)
             return (f'\tAnd I scroll until I can see the element with xpath "{target}"\n'
-                    f'\tAnd I click on tag with xpath "{target}"{at}')
+                    f'\tAnd I click on {what} with xpath "{target}"{at}')
         # No usable target at all (a malformed event, or getXPath() couldn't
         # resolve one) - nothing to replay, so the step is skipped instead of
         # crashing on escape_gherkin_string(None).
@@ -83,7 +98,8 @@ def to_gherkin_step(event):
         if text is None:
             return None
         if data.get("xpath"):
-            return f'\tAnd I type "{escape_gherkin_string(text)}" into field with xpath "{escape_gherkin_string(data["xpath"])}"'
+            return (f'\tAnd I type "{escape_gherkin_string(text)}" into {_named(data) or "field"} '
+                    f'with xpath "{escape_gherkin_string(data["xpath"])}"')
         return f'\tAnd I input "{escape_gherkin_string(text)}"'
 
     if event.type == "enter":
@@ -131,7 +147,8 @@ def to_gherkin_step(event):
         text, xpath = data.get("text"), data.get("xpath")
         if text is None or not xpath:
             return None
-        return f'\tAnd I select "{escape_gherkin_string(text)}" in the dropdown with xpath "{escape_gherkin_string(xpath)}"'
+        return (f'\tAnd I select "{escape_gherkin_string(text)}" in {_named(data) or "the dropdown"} '
+                f'with xpath "{escape_gherkin_string(xpath)}"')
 
     if event.type == "scroll":
         x, y, xpath = data.get("x"), data.get("y"), data.get("xpath")

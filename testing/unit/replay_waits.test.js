@@ -246,6 +246,50 @@ test("what is under the click point may be inside the element, or inside a shado
     await loadSteps()['I click on tag with shadow selector {string}'].call({ driver: shadowDriver }, 'button[data-testid="accept"]');
 });
 
+// ------------------------------------------------- steps that name their element
+
+test('a step that names its element says it when it fails: not found, or not clickable', async () => {
+    const steps = loadSteps();
+    const nowhere = makeDriver([], { renderAfterCalls: 1000 });
+    await assert.rejects(steps['I click on {word} {string} with xpath {string}'].call({ driver: nowhere }, 'link', 'Second page', '//a[@href="/2"]'),
+        /No link "Second page" found for xpath \/\/a\[@href="\/2"\]/);
+    await assert.rejects(steps['I type {string} into {word} {string} with xpath {string}'].call({ driver: nowhere }, 'ana', 'field', 'Email', '//input'),
+        /No field "Email" found for xpath \/\/input/);
+
+    const covered = makeDriver([], { covering: cover });
+    await assert.rejects(steps['I click on {word} {string} with xpath {string}'].call({ driver: covered }, 'button', 'Save', '//button'),
+        /Could not click button "Save" \(\/\/fake\): it is under <div id="cover"/);
+});
+
+test('a named step acts as the step without the name does', async () => {
+    const steps = loadSteps();
+    const log = [];
+    await steps['I click on {word} {string} with xpath {string}'].call({ driver: makeDriver(log) }, 'link', 'Second page', '//a');
+    await steps['I select {string} in {word} {string} with xpath {string}'].call({ driver: makeDriver(log) }, 'Colombia', 'dropdown', 'Country', '//select');
+    await steps['I type {string} into {word} {string} with xpath {string}'].call({ driver: makeDriver(log) }, 'ana', 'field', 'Email', '//input');
+    assert.deepEqual(log.filter(entry => ['click', 'selectByVisibleText', 'keys'].includes(entry[0])),
+        [['click'], ['selectByVisibleText', 'Colombia'], ['click'], ['keys', 'ana']]);
+});
+
+test("Cucumber reads a named step's role and name as the recording writes them, quotes included", { skip: !cucumberExpressionsInstalled() && 'needs npm install in testing/' }, () => {
+    const { CucumberExpression, ParameterTypeRegistry } = require('../node_modules/@cucumber/cucumber-expressions');
+    const named = new CucumberExpression('I click on {word} {string} with xpath {string}', new ParameterTypeRegistry());
+    const old = new CucumberExpression('I click on tag with xpath {string}', new ParameterTypeRegistry());
+    const args = named.match('I click on button "Say \\"hi\\"" with xpath "//button"').map(arg => arg.getValue(null));
+    assert.deepEqual(args, ['button', 'Say "hi"', '//button']);
+    assert.equal(named.match('I click on tag with xpath "//a"'), null);   // the old step is still the old one
+    assert.ok(old.match('I click on tag with xpath "//a"'));
+});
+
+function cucumberExpressionsInstalled() {
+    try {
+        require.resolve('../node_modules/@cucumber/cucumber-expressions');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 // ------------------------------------------------- Kraken's screenshot after each step
 
 /** hooks.js's own functions, with Cucumber and Kraken stubbed: its Before and After are only registered. */

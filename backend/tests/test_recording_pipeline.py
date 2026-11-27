@@ -201,6 +201,15 @@ class FeatureWriterTests(unittest.TestCase):
         for bad in ({"action": "open", "tab": 2}, {"action": "close", "tab": "2"}, {"action": "close", "tab": True}, {"action": "switch"}):
             self.assertIsNone(feature_writer.to_gherkin_step(tab(**bad)), bad)
 
+    def test_a_named_click_keeps_its_offset_and_shadow_selector(self):
+        click = lambda **data: event_model.build_event("browser", "click", data)
+        self.assertEqual(feature_writer.to_gherkin_step(click(xpath="//section", offset_x=-30, offset_y=4, role="element", name="Banner")),
+                         '\tAnd I scroll until I can see the element with xpath "//section"\n'
+                         '\tAnd I click on element "Banner" with xpath "//section" at -30,4 from its center')
+        self.assertEqual(feature_writer.to_gherkin_step(click(shadow_selector='button[data-testid="ok"]', role="button", name="Accept")),
+                         '\tAnd I scroll until I can see the element with shadow selector "button[data-testid=\\"ok\\"]"\n'
+                         '\tAnd I click on button "Accept" with shadow selector "button[data-testid=\\"ok\\"]"')
+
     def test_an_address_becomes_its_check(self):
         event = lambda **data: event_model.build_event("browser", "address", data)
         self.assertEqual(feature_writer.to_gherkin_step(event(url='https://example.com/a?q="x"')),

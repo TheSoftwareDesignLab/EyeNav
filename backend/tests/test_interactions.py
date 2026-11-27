@@ -149,6 +149,33 @@ class InteractionRouteTests(RecordingTestCase):
             f'And I navigate to page "{url}"',
         ])
 
+    def test_clicks_fields_and_dropdowns_are_named_as_a_person_would_call_them(self):
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": '//a[@href="/2"]', "role": "link", "name": "Second page"})
+        self.client.post("/input-info", json={"text": "ana", "xpath": '//*[@id="email"]', "role": "field", "name": "Email"})
+        self.client.post("/select-info", json={"text": "Colombia", "xpath": "//select", "role": "dropdown", "name": 'Country "of birth"'})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on link "Second page" with xpath "//a[@href=\\"/2\\"]"',
+            'And I type "ana" into field "Email" with xpath "//*[@id=\\"email\\"]"',
+            'And I select "Colombia" in dropdown "Country \\"of birth\\"" with xpath "//select"',
+        ])
+
+    def test_a_description_without_a_name_or_with_an_unknown_role_leaves_the_step_as_it_was(self):
+        self.client.post("/tag-info", json={"tagName": "div", "xpath": "//div", "role": "element", "name": ""})
+        self.client.post("/tag-info", json={"tagName": "a", "xpath": "//a", "role": "with xpath", "name": "x"})
+        self.client.post("/input-info", json={"text": "hola", "xpath": "//input", "role": ["field"], "name": "Name"})
+        self.assertEqual(self.steps_without_scrolls(), [
+            'And I click on tag with xpath "//div"',
+            'And I click on tag with xpath "//a"',
+            'And I type "hola" into field with xpath "//input"',
+        ])
+
+    def test_a_long_name_is_cut_and_kept_on_one_line(self):
+        self.client.post("/tag-info", json={"tagName": "button", "xpath": "//button", "role": "button",
+                                            "name": "Send\n   now " + "x" * 200})
+        step = self.steps_without_scrolls()[0]
+        self.assertTrue(step.startswith('And I click on button "Send now xxx'), step)
+        self.assertEqual(len(step.split('"')[1]), 100)
+
     def steps_without_scrolls(self):
         """The recorded steps without the scroll each click is written with."""
         return [step for step in self.recorded_steps() if "I scroll until I can see" not in step]

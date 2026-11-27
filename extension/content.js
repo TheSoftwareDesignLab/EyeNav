@@ -252,7 +252,8 @@ function reportFieldValue(element) {
         text: clipText(element.value),
         tagName: element.tagName.toLowerCase(),
         id: element.id || null,
-        xpath: getXPath(element)
+        xpath: getXPath(element),
+        ...describeElement(element)
     });
 }
 
@@ -500,7 +501,8 @@ function reportSelectedOption(select) {
     reportEvent('/select-info', {
         text: clipText(option.text.replace(/\s+/g, ' ').trim()),
         id: select.id || null,
-        xpath: getXPath(select)
+        xpath: getXPath(select),
+        ...describeElement(select)
     });
 }
 
@@ -559,7 +561,8 @@ function reportEditableIfChanged(host) {
         text: clipText(host.innerText),
         tagName: host.tagName.toLowerCase(),
         id: host.id || null,
-        xpath: getXPath(host)
+        xpath: getXPath(host),
+        ...describeElement(host)
     });
 }
 
