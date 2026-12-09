@@ -1,0 +1,3 @@
+# Bash stops at a Windows line ending in a script, and Git for Windows checks
+# text files out with them unless told otherwise.
+*.sh text eol=lf
