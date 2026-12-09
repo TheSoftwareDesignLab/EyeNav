@@ -114,7 +114,7 @@ Window size, language, timezone and color scheme (`"light"` or `"dark"`) are set
 
 ### Voice commands and the browser
 
-Back/forward use Chrome's own shortcuts for each OS: <kbd>Cmd</kbd>+<kbd>[</kbd> / <kbd>Cmd</kbd>+<kbd>]</kbd> on macOS, <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> on Windows. Dictated text is pasted with <kbd>Cmd</kbd>+<kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+Back/forward use Chrome's own shortcuts for each OS: <kbd>Cmd</kbd>+<kbd>[</kbd> / <kbd>Cmd</kbd>+<kbd>]</kbd> on macOS, <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> on Windows. Dictated text is pasted with <kbd>Cmd</kbd>+<kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>. A voice scroll turns the mouse wheel under the cursor: 10 lines on macOS, 4 notches on Windows (about 400 px in Chrome with Windows' default of 3 lines a notch, as far as the replay scrolls).
 
 ### Click locators
 

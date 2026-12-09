@@ -161,7 +161,7 @@ def execute_command(command):
             if direction is None:
                 logger.info("No valid direction found")
                 return
-            pyautogui.scroll(10 * direction)
+            _turn_wheel(direction)
             publish_interaction("go", direction, 10)
         except (ValueError, IndexError):
             logger.info("Invalid scroll command")
@@ -192,6 +192,27 @@ def _navigate_history(forward: bool):
         pyautogui.hotkey("command", "]" if forward else "[")
     else:
         pyautogui.hotkey("alt", "right" if forward else "left")
+
+# One notch of the mouse wheel, in the units Windows counts wheel turns in
+# (WHEEL_DELTA).
+WINDOWS_WHEEL_NOTCH = 120
+
+# Notches a voice scroll turns the wheel on Windows. With Windows' default of
+# 3 lines a notch, Chrome moves the page about 100 px a notch, so 4 is about
+# the 400 px the replay's `I scroll down` / `I scroll up` move it.
+WINDOWS_SCROLL_NOTCHES = 4
+
+def _turn_wheel(direction: int):
+    """
+    Turns the mouse wheel under the cursor. pyautogui.scroll counts lines on
+    macOS, but on Windows it sends the raw wheel delta: 120 is one notch, and
+    a positive value turns the wheel away from the user, which scrolls up.
+    @param direction: 1 to scroll down, -1 to scroll up (commands.json's "directions")
+    """
+    if platform.system() == "Windows":
+        pyautogui.scroll(-direction * WINDOWS_SCROLL_NOTCHES * WINDOWS_WHEEL_NOTCH)
+    else:
+        pyautogui.scroll(10 * direction)
 
 def _type_via_clipboard(text: str):
     """

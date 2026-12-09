@@ -22,6 +22,8 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
+import event_model
+import feature_writer
 import main
 import security
 import session_manager
@@ -440,6 +442,43 @@ class PlatformShortcutTests(unittest.TestCase):
     def test_paste_on_windows(self):
         calls = self.hotkeys_on("Windows", lambda vc: vc._type_via_clipboard("hola"))
         self.assertEqual(calls, [("ctrl", "v")])
+
+
+class VoiceScrollTests(unittest.TestCase):
+    """A voice scroll turns the mouse wheel under the cursor. pyautogui.scroll
+    counts lines on macOS, but on Windows it sends the raw wheel delta: 120 a
+    notch, and a positive value scrolls up. The step recorded is the same on
+    both."""
+
+    def scroll_on(self, system, language, commands):
+        with stub_hardware():
+            import voice_control
+            voice_control.prepare_voice_control()
+            voice_control.load_language_config(language)
+            with patch.object(voice_control.platform, "system", return_value=system), \
+                    patch.object(voice_control, "log_transcription"), \
+                    patch.object(voice_control, "message_queue", MagicMock()), \
+                    patch.object(voice_control.event_bus, "publish", side_effect=event_model.build_event) as publish:
+                for command in commands:
+                    voice_control.execute_command(command)
+            wheel = [c.args for c in voice_control.pyautogui.scroll.call_args_list]
+        steps = [feature_writer.to_gherkin_step(event_model.build_event(*c.args)) for c in publish.call_args_list]
+        return wheel, steps
+
+    def test_on_macos_the_wheel_turns_ten_lines(self):
+        wheel, steps = self.scroll_on("Darwin", "en-us", ["go down", "go up"])
+        self.assertEqual(wheel, [(10,), (-10,)])
+        self.assertEqual(steps, ["\tAnd I scroll down", "\tAnd I scroll up"])
+
+    def test_on_windows_the_wheel_turns_four_notches_toward_the_user_to_scroll_down(self):
+        wheel, steps = self.scroll_on("Windows", "en-us", ["go down", "go up"])
+        self.assertEqual(wheel, [(-480,), (480,)])
+        self.assertEqual(steps, ["\tAnd I scroll down", "\tAnd I scroll up"])
+
+    def test_on_windows_in_spanish(self):
+        wheel, steps = self.scroll_on("Windows", "es", ["ir abajo", "ir arriba"])
+        self.assertEqual(wheel, [(-480,), (480,)])
+        self.assertEqual(steps, ["\tAnd I scroll down", "\tAnd I scroll up"])
 
 
 if __name__ == "__main__":
