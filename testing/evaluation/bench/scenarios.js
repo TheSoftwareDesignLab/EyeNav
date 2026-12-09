@@ -83,6 +83,30 @@ module.exports = [
         },
     },
     {
+        name: 'menu',
+        start: '/menu',
+        covers: 'links in menus that open when the mouse is over their entry (CSS :hover and a script), '
+            + 'with a hidden phone-only copy of the same links',
+        async act(page, browser) {
+            await page.hover('text=Programs');
+            await browser.pause();
+            await page.click('text=Study plan');
+            await page.waitForURL('**/menu/plan');
+            await browser.pause();
+            await page.click('text=On the study plan');
+            await browser.pause();
+            await page.click('text=Back to the menu');
+            await page.waitForURL('**/menu');
+            await browser.pause();
+            await page.hover('#people');
+            await browser.pause();
+            await page.click('text=Staff');
+            await page.waitForURL('**/menu/staff');
+            await browser.pause();
+            await page.click('text=On the staff page');
+        },
+    },
+    {
         name: 'tabs',
         start: '/tabs',
         covers: 'a link that opens a new tab, a click in it, closing it, a click back in the first tab',

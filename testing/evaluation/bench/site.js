@@ -64,6 +64,34 @@ const PAGES = {
     '/history/2': () => page('History 2', '<a href="/history/3">Third page</a>'),
     '/history/3': () => page('History 3', `<button onclick="${send('/history/3/pressed')}">On the third page</button>`),
 
+    // Menus that open when the mouse is over their entry - one through CSS
+    // (:hover), one through a script (mouseenter) - and, as many sites have,
+    // a phone-only copy of the same links, hidden on a desktop window.
+    '/menu': () => page('Menu', `
+        <style>
+            nav ul { list-style: none; margin: 0; padding: 0; }
+            nav > ul > li { display: inline-block; position: relative; padding: 8px 16px; background: #eee; }
+            nav li ul { display: none; position: absolute; top: 100%; left: 0; background: #fff; border: 1px solid #ccc; }
+            nav li:hover > ul { display: block; }
+            nav li ul.open { display: block; }
+            nav li ul a { display: block; padding: 6px 12px; white-space: nowrap; }
+            .phone-menu { display: none; }
+        </style>
+        <nav><ul>
+            <li>Programs<ul><li><a href="/menu/plan">Study plan</a></li><li><a href="/menu/fees">Fees</a></li></ul></li>
+            <li id="people">People<ul><li><a href="/menu/staff">Staff</a></li></ul></li>
+        </ul></nav>
+        <ul class="phone-menu"><li><a href="/menu/plan">Study plan</a></li><li><a href="/menu/staff">Staff</a></li></ul>
+        <p style="margin-top: 120px">Pick a page from the menu.</p>
+        <script>
+            const people = document.getElementById('people');
+            people.addEventListener('mouseenter', () => people.querySelector('ul').classList.add('open'));
+            people.addEventListener('mouseleave', () => people.querySelector('ul').classList.remove('open'));
+        </script>`),
+    '/menu/plan': () => page('Study plan', `<a href="/menu">Back to the menu</a><br><button onclick="${send('/menu/plan/pressed')}">On the study plan</button>`),
+    '/menu/fees': () => page('Fees', '<p>Fees</p>'),
+    '/menu/staff': () => page('Staff', `<button onclick="${send('/menu/staff/pressed')}">On the staff page</button>`),
+
     // A link that opens a new tab, which is closed again.
     '/tabs': () => page('Tabs', `
         <a href="/tabs/new" target="_blank">Open in a new tab</a><br>

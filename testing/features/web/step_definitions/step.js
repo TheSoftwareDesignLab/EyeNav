@@ -129,13 +129,71 @@ async function clickArea(driver, element, twiceOn) {
 
 const XPATH_WAIT_TIMED_OUT = 'xpath wait timed out';
 
+// How long a step waits for a hidden match to show by itself before it does
+// what a person does with a menu that opens when the mouse is over it, and
+// how long it then gives the menu to open (many fade or slide in).
+const HOVER_AFTER_MS = 1000;
+const HOVER_SETTLE_MS = 500;
+
+/**
+ * In the page: where to put the mouse to make `target` show, when it is
+ * hidden inside something shown - a menu entry whose list opens when the
+ * mouse is over it: the middle of its nearest visible ancestor, scrolled
+ * into view first. Only a small one (a menu entry), not the page or a large
+ * section it happens to be in: a phone-only copy of a menu is hidden in the
+ * page itself, and moving the mouse there opens nothing. Null otherwise.
+ * @param {Element} target
+ * @returns {?{x: number, y: number}}
+ */
+function hoverPointInPage(target) {
+    const shown = (node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility === 'visible';
+    };
+    let ancestor = target.parentElement;
+    while (ancestor && ancestor !== document.body && !shown(ancestor)) ancestor = ancestor.parentElement;
+    if (!ancestor || ancestor === document.body) return null;
+    let box = ancestor.getBoundingClientRect();
+    if (box.width * box.height > (innerWidth * innerHeight) / 4) return null;
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) {
+        ancestor.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        box = ancestor.getBoundingClientRect();
+    }
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+}
+
+/** Matches made visible by moving the mouse onto their menu, which their scroll step must leave where it is. */
+const shownByHover = new WeakSet();
+
+/**
+ * Moves the mouse onto the menu entry `element` is hidden in (hoverPointInPage)
+ * and says whether that made it show. The recording has no step for it:
+ * EyeNav records clicks, and the mouse passing over the menu was only how
+ * the list opened.
+ */
+async function showByHover(driver, element) {
+    const point = await driver.execute(hoverPointInPage, element);
+    if (!point) return false;
+    await driver.performActions([{
+        type: 'pointer',
+        id: 'mouse',
+        parameters: { pointerType: 'mouse' },
+        actions: [{ type: 'pointerMove', duration: 0, x: point.x, y: point.y }],
+    }]);
+    await driver.pause(HOVER_SETTLE_MS);
+    return isRendered(element);
+}
+
 /**
  * The element an xpath from getXPath() (extension/locator.js) refers to: its
  * first visible match (isRendered), waiting up to ELEMENT_WAIT_TIMEOUT_MS for
  * one - an element a slow request fills in isn't there yet. Matches the page
  * keeps hidden are skipped, the same way getXPath ignores them when it checks
  * that a locator is unique: many sites repeat a link in a copy that only
- * shows on a phone, and that copy can come first.
+ * shows on a phone, and that copy can come first. If they are all still
+ * hidden after HOVER_AFTER_MS, each one's menu entry gets the mouse once
+ * (showByHover): the recorded click was on a link of a menu that opens on
+ * hover.
  * @param {WebdriverIO.Browser} driver
  * @param {string} xpath
  * @param {?string} [what] - what the step calls it ('link "Second page"'), for what a failure says
@@ -143,12 +201,24 @@ const XPATH_WAIT_TIMED_OUT = 'xpath wait timed out';
 async function resolveXpathElement(driver, xpath, what) {
     let found = null;
     let matched = 0;
+    const startedAt = Date.now();
+    const hovered = new Set();
     try {
         await driver.waitUntil(async () => {
             const elements = await driver.$$(xpath);
             matched = elements.length;
             for (const element of elements) {
                 if (await isRendered(element) || await visibleAreaBox(driver, element)) {
+                    found = element;
+                    return true;
+                }
+            }
+            if (Date.now() - startedAt < HOVER_AFTER_MS) return false;
+            for (const [index, element] of elements.entries()) {
+                if (hovered.has(index)) continue;
+                hovered.add(index);
+                if (await showByHover(driver, element)) {
+                    shownByHover.add(element);
                     found = element;
                     return true;
                 }
@@ -422,6 +492,9 @@ Given('I double click on {word} {string} with xpath {string} at {int},{int} from
  */
 Given('I scroll until I can see the element with xpath {string}', async function (xpath) {
     const element = await resolveXpathElement(this.driver, fromFeature(xpath));
+    // Already on screen, in a menu the mouse keeps open: scrolling would move
+    // the menu from under the mouse and close it.
+    if (shownByHover.has(element)) return undefined;
     const areaBox = await visibleAreaBox(this.driver, element);
     if (areaBox) return await centerOnScreen(this.driver, areaBox);
     // Centered, not wdio's default (aligned to the top edge): a sticky or

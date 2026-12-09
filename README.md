@@ -195,6 +195,8 @@ Opening a page, going back and going forward, and every step after a click that 
 
 Each step waits up to 15 s for its element to exist and be visible. Visible means what Playwright means by it: the element takes up space and is not `visibility: hidden`. A transparent element (`opacity: 0`) counts as visible, since it still takes the click: a carousel's arrows before the mouse is over it, an open accordion's indicator, the real input under a styled checkbox.
 
+A link in a menu that opens when the mouse is over it ("Pregrado" opening its list) is recorded as the click on the link: the mouse passing over the menu isn't an action EyeNav records. If the element is still hidden after a second, the replay does what a person does and moves the mouse onto the menu entry it is hidden in (its nearest visible ancestor, if that is small like a menu entry, not a whole section), then goes on once it shows.
+
 ## Tests
 
 Backend (no microphone, Vosk model or eye tracker needed), from `backend/`:

@@ -696,6 +696,65 @@ test('an <area> whose image is not visible is waited for, then fails clearly', a
     );
 });
 
+/**
+ * A page where the xpath finds a link of a menu that opens when the mouse is
+ * over its entry, as on sistemas.uniandes.edu.co ("Plan de estudios" under
+ * "Pregrado"). `point` is where hoverPointInPage, which runs in the page,
+ * says the mouse goes (null: no menu entry to put it on); `showsAt`, when
+ * the link would show by itself. Time passes half a second per look.
+ */
+function fakeMenuPage({ point = { x: 370, y: 172 }, showsAt = Infinity } = {}) {
+    const log = [];
+    let now = 0;
+    let menuOpen = false;
+    const link = {
+        selector: '//a[@href="/es/isis-curriculo/plan-estudios"]',
+        getSize: async () => (menuOpen || now >= showsAt ? { width: 120, height: 20 } : { width: 0, height: 0 }),
+        getCSSProperty: async (name) => ({ property: name, value: 'visible' }),
+        getTagName: async () => 'a',
+        scrollIntoView: async () => { log.push(['scrollIntoView']); },
+    };
+    const driver = {
+        $$: async () => [link],
+        waitUntil: async (condition, options) => {
+            for (let look = 0; look < 30; look++, now += 500) if (await condition()) return true;
+            throw new Error(options.timeoutMsg);
+        },
+        execute: async (fn) => (fn.name === 'hoverPointInPage' ? point : null),
+        performActions: async (actions) => { log.push(['performActions', actions]); if (point) menuOpen = true; },
+        pause: async () => {},
+    };
+    return { log, driver, link, globals: { Date: { now: () => now }, innerWidth: 1280, innerHeight: 693 } };
+}
+
+test('a link in a menu that opens on hover is shown by moving the mouse onto its menu entry', async () => {
+    const menu = fakeMenuPage();
+    const { steps } = loadStepsWithPage(menu.globals);
+    await steps['I scroll until I can see the element with xpath {string}'].call({ driver: menu.driver }, menu.link.selector);
+
+    const [, [pointer]] = menu.log.find(([name]) => name === 'performActions');
+    assert.deepEqual(plain(pointer.actions), [{ type: 'pointerMove', duration: 0, x: 370, y: 172 }]);
+    // Scrolling would move the menu from under the mouse and close it.
+    assert.ok(!names(menu.log).includes('scrollIntoView'));
+});
+
+test('a link that shows by itself within a second gets no mouse moved', async () => {
+    const menu = fakeMenuPage({ showsAt: 500 });
+    const { steps } = loadStepsWithPage(menu.globals);
+    await steps['I scroll until I can see the element with xpath {string}'].call({ driver: menu.driver }, menu.link.selector);
+    assert.deepEqual(names(menu.log), ['scrollIntoView']);
+});
+
+test('a link hidden where no menu entry opens it is tried once with the mouse, then fails clearly', async () => {
+    const menu = fakeMenuPage({ point: null });
+    const { steps } = loadStepsWithPage(menu.globals);
+    await assert.rejects(
+        steps['I click on tag with xpath {string}'].call({ driver: menu.driver }, menu.link.selector),
+        /1 element\(s\) found for xpath .*, but none visible/,
+    );
+    assert.ok(!names(menu.log).includes('performActions'));
+});
+
 test('the scroll step centers the element (not top-aligned under a sticky header)', async () => {
     const log = [];
     const steps = loadSteps();
