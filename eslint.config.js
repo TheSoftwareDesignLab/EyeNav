@@ -65,6 +65,12 @@ module.exports = [
         files: ['testing/unit/locator.test.js'],
         languageOptions: { globals: { ...globals.node, ...globals.browser, ...readonly(IN_LOCATOR_TEST_PAGES) } },
     },
+    // The control panel's page (interface/front/server.js serves it).
+    {
+        files: ['interface/front/public/**/*.js'],
+        languageOptions: { sourceType: 'module', globals: globals.browser },
+    },
+
     // record.js and the bench run functions in EyeNav's service worker and popup.
     { files: ['environment/record.js', 'testing/evaluation/bench/run.js'], languageOptions: { globals: { ...globals.node, ...globals.browser, chrome: 'readonly' } } },
 ];

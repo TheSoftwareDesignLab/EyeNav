@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EyeNav</title>
+    <link rel="icon" href="/assets/logo-light.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/style.css" />
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img src="/assets/logo-light.png" alt="" width="40" height="40" />
+            <div>
+                <h1>EyeNav</h1>
+                <p class="muted" data-i18n="subtitle"></p>
+            </div>
+        </div>
+
+        <div class="status" aria-live="polite">
+            <span id="chip-backend" class="chip"><span class="dot"></span><span class="chip-text"></span></span>
+            <span id="chip-session" class="chip" hidden><span class="dot"></span><span class="chip-text"></span></span>
+            <span id="chip-browser" class="chip" hidden><span class="dot"></span><span class="chip-text" data-i18n="browser.open"></span></span>
+        </div>
+
+        <div class="controls">
+            <label class="switch-label">
+                <span data-i18n="backend"></span>
+                <button id="backend-switch" class="switch" type="button" role="switch" aria-checked="false" data-i18n-aria-label="backend">
+                    <span class="switch-knob"></span>
+                </button>
+            </label>
+            <div class="lang" role="group" data-i18n-aria-label="language">
+                <button type="button" class="lang-button" data-lang="es" aria-pressed="false">ES</button>
+                <button type="button" class="lang-button" data-lang="en" aria-pressed="false">EN</button>
+            </div>
+        </div>
+    </header>
+
+    <p id="disconnected" class="banner banner-error" role="alert" hidden data-i18n="disconnected"></p>
+    <p id="session-errors" class="banner banner-warning" role="status" hidden></p>
+    <p id="backend-error" class="banner banner-error" role="alert" hidden></p>
+    <div id="backend-confirm" class="banner banner-warning banner-confirm" role="alertdialog" aria-labelledby="backend-confirm-text" hidden>
+        <p id="backend-confirm-text" data-i18n="backend.confirmOther"></p>
+        <div class="actions">
+            <button id="backend-confirm-yes" class="button button-primary" type="button" data-i18n="backend.confirmOtherYes"></button>
+            <button id="backend-confirm-no" class="button" type="button" data-i18n="tests.cancel"></button>
+        </div>
+    </div>
+
+    <main class="grid">
+        <div class="column">
+            <!-- Record -->
+            <section class="card" aria-labelledby="record-title">
+                <div class="card-head">
+                    <span class="card-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10" />
+                            <line x1="2" y1="12" x2="22" y2="12" />
+                            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                        </svg>
+                    </span>
+                    <div>
+                        <h2 id="record-title" data-i18n="record.title"></h2>
+                        <p class="hint" data-i18n="record.hint"></p>
+                    </div>
+                </div>
+
+                <form id="record-form" class="record-form" novalidate>
+                    <label for="url-input" class="field-label" data-i18n="record.urlLabel"></label>
+                    <div class="url-row">
+                        <input id="url-input" type="text" inputmode="url" autocomplete="url" spellcheck="false" data-i18n-placeholder="record.placeholder" />
+                        <button id="open-browser" class="button button-primary" type="submit">
+                            <span aria-hidden="true">&#9658;</span>
+                            <span id="open-browser-text"></span>
+                        </button>
+                        <button id="close-browser" class="button" type="button" hidden>
+                            <span aria-hidden="true">&#9632;</span>
+                            <span data-i18n="record.close"></span>
+                        </button>
+                    </div>
+                </form>
+                <p id="record-note" class="muted small note" hidden data-i18n="record.backendOff"></p>
+                <div id="recent-urls" class="recent" hidden>
+                    <span class="muted small" data-i18n="record.recent"></span>
+                    <div id="recent-list" class="recent-list"></div>
+                </div>
+                <p id="record-message" class="message" aria-live="polite" hidden></p>
+
+                <div class="environment">
+                    <p class="environment-line">
+                        <span id="environment-summary" class="muted small"></span>
+                        <button id="environment-edit" class="link-button" type="button" aria-expanded="false" aria-controls="environment-form" data-i18n="environment.edit"></button>
+                        <span id="environment-saved" class="small saved-note" role="status" hidden data-i18n="environment.saved"></span>
+                    </p>
+                    <form id="environment-form" class="environment-form" hidden novalidate>
+                        <div class="fields">
+                            <label><span data-i18n="environment.width"></span><input name="width" type="number" min="200" max="7680" step="1" required /></label>
+                            <label><span data-i18n="environment.height"></span><input name="height" type="number" min="200" max="4320" step="1" required /></label>
+                            <label><span data-i18n="environment.locale"></span><input name="locale" type="text" spellcheck="false" required /></label>
+                            <label><span data-i18n="environment.timezone"></span><input name="timezone" type="text" spellcheck="false" required /></label>
+                            <label><span data-i18n="environment.scheme"></span>
+                                <select name="colorScheme">
+                                    <option value="light" data-i18n="environment.light"></option>
+                                    <option value="dark" data-i18n="environment.dark"></option>
+                                </select>
+                            </label>
+                        </div>
+                        <p class="muted small" data-i18n="environment.note"></p>
+                        <p id="environment-message" class="message" aria-live="polite" hidden></p>
+                        <div class="actions">
+                            <button class="button button-primary" type="submit" data-i18n="environment.save"></button>
+                            <button id="environment-cancel" class="button" type="button" data-i18n="environment.cancel"></button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- Tests -->
+            <section class="card" aria-labelledby="tests-title">
+                <div class="card-head">
+                    <span class="card-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 2v6L4 18a2 2 0 0 0 1.8 3h12.4A2 2 0 0 0 20 18l-5-10V2" />
+                            <line x1="8" y1="2" x2="16" y2="2" />
+                            <line x1="6.5" y1="14" x2="17.5" y2="14" />
+                        </svg>
+                    </span>
+                    <div>
+                        <h2 id="tests-title" data-i18n="tests.title"></h2>
+                        <p class="hint" data-i18n="tests.hint"></p>
+                    </div>
+                </div>
+
+                <ul class="task-list">
+                    <li class="task" data-job="backend-tests">
+                        <div class="task-text">
+                            <h3 data-i18n="tests.backend"></h3>
+                            <p class="muted small" data-i18n="tests.backendDesc"></p>
+                            <div class="segmented" role="radiogroup" data-i18n-aria-label="tests.backend">
+                                <label><input type="radio" name="backend-only" value="all" checked /><span data-i18n="tests.backendAll"></span></label>
+                                <label><input type="radio" name="backend-only" value="hardening" /><span data-i18n="tests.backendHardening"></span></label>
+                            </div>
+                        </div>
+                        <div class="task-side">
+                            <span class="result" aria-live="polite"></span>
+                            <button class="button run" type="button"></button>
+                        </div>
+                    </li>
+                    <li class="task" data-job="node-tests">
+                        <div class="task-text">
+                            <h3 data-i18n="tests.node"></h3>
+                            <p class="muted small" data-i18n="tests.nodeDesc"></p>
+                        </div>
+                        <div class="task-side">
+                            <span class="result" aria-live="polite"></span>
+                            <button class="button run" type="button"></button>
+                        </div>
+                    </li>
+                    <li class="task" data-job="lint">
+                        <div class="task-text">
+                            <h3 data-i18n="tests.lint"></h3>
+                            <p class="muted small" data-i18n="tests.lintDesc"></p>
+                        </div>
+                        <div class="task-side">
+                            <span class="result" aria-live="polite"></span>
+                            <button class="button run" type="button"></button>
+                        </div>
+                    </li>
+                    <li class="task task-bench" data-job="bench">
+                        <div class="task-text">
+                            <h3 data-i18n="tests.bench"></h3>
+                            <p class="muted small" data-i18n="tests.benchDesc"></p>
+                            <fieldset class="scenarios">
+                                <legend class="field-label">
+                                    <span data-i18n="tests.scenarios"></span>
+                                    <label class="check-all"><input id="bench-all" type="checkbox" checked /><span data-i18n="tests.allScenarios"></span></label>
+                                </legend>
+                                <div id="bench-scenarios" class="scenario-list"></div>
+                            </fieldset>
+                            <label class="times"><span data-i18n="replay.times"></span><input id="bench-times" type="number" min="1" max="20" value="2" /></label>
+                            <div id="bench-confirm" class="confirm" role="alertdialog" aria-labelledby="bench-confirm-text" hidden>
+                                <p id="bench-confirm-text" data-i18n="tests.benchConfirm"></p>
+                                <div class="actions">
+                                    <button id="bench-confirm-yes" class="button button-primary" type="button" data-i18n="tests.benchConfirmYes"></button>
+                                    <button id="bench-confirm-no" class="button" type="button" data-i18n="tests.cancel"></button>
+                                </div>
+                            </div>
+                            <div id="bench-last" class="bench-last" hidden>
+                                <p id="bench-last-date" class="muted small"></p>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" data-i18n="tests.scenario"></th>
+                                            <th scope="col" class="num" data-i18n="tests.benchPassed"></th>
+                                            <th scope="col" class="num" data-i18n="tests.benchSame"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="bench-last-rows"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="task-side">
+                            <span class="result" aria-live="polite"></span>
+                            <button class="button run" type="button"></button>
+                        </div>
+                    </li>
+                </ul>
+                <p id="tests-message" class="message message-error" role="alert" hidden></p>
+            </section>
+
+            <!-- Setup check -->
+            <section class="card" aria-labelledby="diag-title">
+                <div class="card-head">
+                    <span class="card-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                            <polyline points="22 4 12 14.01 9 11.01" />
+                        </svg>
+                    </span>
+                    <div class="grow">
+                        <h2 id="diag-title" data-i18n="diag.title"></h2>
+                        <p class="hint" data-i18n="diag.hint"></p>
+                    </div>
+                    <button id="diag-run" class="button" type="button" data-i18n="diag.check"></button>
+                </div>
+                <ul id="diag-list" class="diag-list" aria-live="polite"></ul>
+            </section>
+        </div>
+
+        <!-- Replay -->
+        <section class="card card-replay" aria-labelledby="replay-title">
+            <div class="card-head">
+                <span class="card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                        <path d="M8 5v14l11-7z" />
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="replay-title" data-i18n="replay.title"></h2>
+                    <p class="hint" data-i18n="replay.hint"></p>
+                </div>
+            </div>
+
+            <div class="replay-bar">
+                <label class="check-all"><input id="replay-all" type="checkbox" /><span data-i18n="replay.all"></span></label>
+                <span id="replay-count" class="muted small" aria-live="polite"></span>
+                <span class="grow"></span>
+                <label class="times"><span data-i18n="replay.times"></span><input id="replay-times" type="number" min="1" max="20" value="1" /></label>
+                <button id="replay-run" class="button button-primary" type="button">
+                    <span aria-hidden="true">&#9658;</span>
+                    <span data-i18n="replay.run"></span>
+                </button>
+                <button id="replay-stop" class="button" type="button" hidden>
+                    <span aria-hidden="true">&#9632;</span>
+                    <span data-i18n="replay.stop"></span>
+                </button>
+            </div>
+            <p id="replay-progress" class="message" aria-live="polite" hidden></p>
+            <p id="replay-message" class="message" role="status" tabindex="-1" hidden></p>
+
+            <p id="replay-loading" class="muted small" data-i18n="replay.loading"></p>
+            <div id="replay-empty" class="empty" hidden>
+                <img src="/assets/logo-light.png" alt="" width="40" height="40" />
+                <p class="empty-title" data-i18n="replay.emptyTitle"></p>
+                <p class="muted small" data-i18n="replay.emptyBody"></p>
+            </div>
+            <ul id="recording-list" class="recording-list"></ul>
+        </section>
+
+        <!-- Output -->
+        <section class="card card-output" aria-labelledby="output-title">
+            <div class="card-head output-head">
+                <h2 id="output-title" data-i18n="output.title"></h2>
+                <div class="tabs" role="group" data-i18n-aria-label="output.title">
+                    <button type="button" class="tab" data-source="all" aria-pressed="true" data-i18n="output.all"></button>
+                    <button type="button" class="tab" data-source="backend" aria-pressed="false" data-i18n="output.backend"></button>
+                    <button type="button" class="tab" data-source="browser" aria-pressed="false" data-i18n="output.browser"></button>
+                    <button type="button" class="tab" data-source="job" aria-pressed="false" data-i18n="output.job"></button>
+                </div>
+                <span class="grow"></span>
+                <button id="output-clear" class="button" type="button" data-i18n="output.clear"></button>
+            </div>
+            <div id="output" class="output" role="log" aria-live="off" tabindex="0">
+                <p id="output-empty" class="muted small" data-i18n="output.empty"></p>
+            </div>
+        </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+</body>
+
+</html>

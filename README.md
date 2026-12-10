@@ -173,17 +173,19 @@ npm install
 
 `npm audit` in `testing/` still reports vulnerabilities in packages `kraken-node` 1.0.24 depends on: Cucumber 7, WebdriverIO 7, Puppeteer 13, Faker 6 and what they bring in. Fixing them takes newer major versions of those packages, which Kraken does not run with (`npm audit fix --force` would replace Kraken itself), so don't apply it. Where a fixed version keeps the major version (`ws`, `tar-fs`), `overrides` in `testing/package.json` uses it.
 
-To replay one recording straight from `backend/test_sessions/` (or `EYENAV_DATA_DIR`'s `test_sessions/`), without copying it anywhere:
+To replay recordings straight from `backend/test_sessions/` (or `EYENAV_DATA_DIR`'s `test_sessions/`), without copying them anywhere:
 
 ```bash
 npm run replay                                   # the newest recording
 npm run replay -- test_session_<date>.feature    # a given one
+npm run replay -- <recording> <recording> ...    # several, in that order
+npm run replay -- --all                          # every one, oldest first
 npm run replay -- test_session_<date>.feature --times 3
 ```
 
-Each run says how many steps passed, or which step failed and why, and keeps Kraken's report in `reports/`. It runs only that recording, whatever is in `features/`.
+Recordings are replayed one after another, each as many times as `--times` says. Each run says how many steps passed, or which step failed and why, and keeps Kraken's report in `reports/`; with several recordings, the last line says how many passed every run. Every name is looked up before anything runs, so a mistyped one stops the command at once. It runs only the recordings named, whatever is in `features/`.
 
-To run several at once instead, copy them into `features/` (`./copy.sh` on macOS, or copy `backend/test_sessions/*.feature` by hand on Windows) and run every `.feature` directly inside it (subfolders are not run):
+To run the recordings kept in `features/` instead (copied there with `./copy.sh` on macOS, or by hand on Windows), run every `.feature` directly inside it (subfolders are not run):
 
 ```bash
 npx kraken-node run
@@ -196,6 +198,23 @@ Opening a page, going back and going forward, and every step after a click that 
 Each step waits up to 15 s for its element to exist and be visible. Visible means what Playwright means by it: the element takes up space and is not `visibility: hidden`. A transparent element (`opacity: 0`) counts as visible, since it still takes the click: a carousel's arrows before the mouse is over it, an open accordion's indicator, the real input under a styled checkbox.
 
 A link in a menu that opens when the mouse is over it ("Pregrado" opening its list) is recorded as the click on the link: the mouse passing over the menu isn't an action EyeNav records. If the element is still hidden after a second, the replay does what a person does and moves the mouse onto the menu entry it is hidden in (its nearest visible ancestor, if that is small like a menu entry, not a whole section), then goes on once it shows.
+
+## Control panel
+
+`npm run front`, from the repository root, opens a page in your browser to do all of the above without a terminal per command: turn the backend on and off, open the clean recording environment on an address, replay recordings with Kraken (one, several or all, as many times as you choose), and run the tests, linters and controlled bench below. It needs nothing besides what those commands need (no `npm install` of its own).
+
+```bash
+npm run front
+npm run front -- --port 5051 --no-open      # another port (5050 by default), without opening the browser
+```
+
+- **Record in the clean browser**: type the page's address (`https://` is added when it has no scheme, and `http://` for a local server such as `localhost:3000`) and open Chromium, as `npm run record` does; if the backend is off, the same button starts it first. Closing the window from the panel stops a session still recording and saves its test, as closing it by hand does. The window size, language, timezone and theme it uses can be changed there too (`environment/environment.json`).
+- **Replay with Kraken**: every recording, newest first, with the page it was made on, how its last replays went (from Kraken's reports in `testing/reports/`) and the step a failed one stopped at. From there you can look at its steps, open its Kraken report (shown with EyeNav's look; the report in `testing/reports/` stays as Kraken wrote it), keep a copy in `testing/features/` (never over a different file of the same name), show it in its folder, and delete it once you confirm. Deleting moves only the `.feature` to the system's Trash (the Recycle Bin on Windows), where you can restore it; its Kraken reports and its copy in `testing/features/` stay, and a recording being replayed can't be deleted. The first time, the panel reads every Kraken report in the background, which can take a few seconds with many of them: meanwhile the list shows the recordings with "Reading reports…".
+- **Application tests**: the backend tests (all, or only `test_hardening`), `npm test`, the linters and the bench, one task at a time. The bench starts its own backend, so the panel offers to stop the one running first.
+- **Setup check**: whether everything the panel runs is installed, with the command that fixes what isn't.
+- **Output**: what the backend, the browser and each task print, as they print it.
+
+The panel listens only on `127.0.0.1` and answers only its own page, so another site open in your browser can't use it to run anything. Ctrl+C in its terminal, or closing that terminal, stops it along with the backend, browser and task it started. A backend the panel didn't start (`python backend/main.py` in a terminal, or one left on before) is shown as such and left alone when the panel stops; its switch turns it off after asking, stopping a session still recording and saving its test first.
 
 ## Tests
 

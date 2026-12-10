@@ -77,15 +77,41 @@ function isPositiveInteger(value) {
  * @returns {{window: {width: number, height: number}, locale: string, timezone: string}}
  */
 function loadEnvironmentConfig(file = CONFIG_PATH) {
-    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return checkEnvironmentConfig(JSON.parse(fs.readFileSync(file, 'utf8')), file);
+}
+
+/**
+ * The checks loadEnvironmentConfig makes, for settings that don't come from
+ * a file yet (the control panel's form, before it writes environment.json).
+ * @param {Object} config
+ * @param {string} [source] - named in the error messages
+ */
+function checkEnvironmentConfig(config, source = CONFIG_PATH) {
     const { window: size, locale, timezone, colorScheme = 'light' } = config || {};
     if (!size || !isPositiveInteger(size.width) || !isPositiveInteger(size.height)) {
-        throw new Error(`${file}: "window" needs a positive integer "width" and "height"`);
+        throw new Error(`${source}: "window" needs a positive integer "width" and "height"`);
     }
-    if (typeof locale !== 'string' || !locale) throw new Error(`${file}: "locale" must be a language tag such as "en-US" or "es-CO"`);
-    if (typeof timezone !== 'string' || !timezone) throw new Error(`${file}: "timezone" must be an IANA name such as "UTC" or "America/Bogota"`);
-    if (!COLOR_SCHEMES.includes(colorScheme)) throw new Error(`${file}: "colorScheme" must be "light" or "dark"`);
+    if (typeof locale !== 'string' || !isLanguageTag(locale)) throw new Error(`${source}: "locale" must be a language tag such as "en-US" or "es-CO"`);
+    if (typeof timezone !== 'string' || !isTimezone(timezone)) throw new Error(`${source}: "timezone" must be an IANA name such as "UTC" or "America/Bogota"`);
+    if (!COLOR_SCHEMES.includes(colorScheme)) throw new Error(`${source}: "colorScheme" must be "light" or "dark"`);
     return { window: { width: size.width, height: size.height }, locale, timezone, colorScheme };
+}
+
+function isLanguageTag(value) {
+    try {
+        return Intl.getCanonicalLocales(value).length === 1;
+    } catch {
+        return false;
+    }
+}
+
+function isTimezone(value) {
+    try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+        return value !== '';
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -259,6 +285,7 @@ module.exports = {
     CLEAN_ENVIRONMENT_FLAG,
     parseTargetUrl,
     loadEnvironmentConfig,
+    checkEnvironmentConfig,
     buildLaunchOptions,
     checkBackend,
     stopLeftoverSession,

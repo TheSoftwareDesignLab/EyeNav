@@ -1,11 +1,12 @@
 {
   "name": "eyenav",
   "private": true,
-  "description": "Repository-wide development commands: the extension and replay unit tests, the JavaScript linter, and the controlled record-and-replay bench",
+  "description": "Repository-wide development commands: the extension and replay unit tests, the JavaScript linter, the controlled record-and-replay bench, and the control panel",
   "scripts": {
     "test": "node --test testing/unit/*.test.js",
     "lint": "eslint .",
-    "bench": "node testing/evaluation/bench/run.js"
+    "bench": "node testing/evaluation/bench/run.js",
+    "front": "node interface/front/server.js"
   },
   "devDependencies": {
     "eslint": "10.15.0",

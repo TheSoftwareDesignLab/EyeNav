@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 /**
- * Replays one recording with Kraken, without copying it into features/ first:
+ * Replays recordings with Kraken, without copying them into features/ first:
  *
  *   npm run replay                         the newest recording
- *   npm run replay -- <recording>          a recording, by file name or path
+ *   npm run replay -- <recording> ...      one or more, by file name or path
+ *   npm run replay -- --all                every recording, oldest first
  *   npm run replay -- <recording> --times 3
  *
  * Recordings are looked up in backend/test_sessions/ (or EYENAV_DATA_DIR's
  * test_sessions/, like the backend). Kraken runs every .feature directly in
  * features/ of the folder it is started in, so each run gets a folder of its
  * own with only that recording and this project's step definitions; what is
- * in features/ here is left alone. Each run's Kraken report is kept in
- * reports/, and a summary says which step failed and why.
+ * in features/ here is left alone. Recordings are replayed one after another,
+ * each as many times as asked. Each run's Kraken report is kept in reports/,
+ * and a summary says which step failed and why.
  */
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -21,38 +23,51 @@ const path = require('node:path');
 const TESTING_DIR = __dirname;
 const RECORDINGS_DIR = path.join(process.env.EYENAV_DATA_DIR || path.join(TESTING_DIR, '..', 'backend'), 'test_sessions');
 const KRAKEN = path.join(TESTING_DIR, 'node_modules', 'kraken-node', 'bin', 'kraken-node');
-const USAGE = 'Usage: npm run replay [-- <recording .feature>] [--times <n>]';
+const USAGE = 'Usage: npm run replay [-- <recording .feature> ... | --all] [--times <n>]';
 
 function parseArguments(argv) {
-    const options = { recording: null, times: 1 };
+    const options = { recordings: [], all: false, times: 1 };
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--times') {
             options.times = Number(argv[++i]);
             if (!Number.isInteger(options.times) || options.times < 1) throw new Error(`--times must be a positive whole number\n${USAGE}`);
+        } else if (argv[i] === '--all') {
+            options.all = true;
         } else if (argv[i].startsWith('--')) {
             throw new Error(`Unknown option ${argv[i]}\n${USAGE}`);
-        } else if (options.recording) {
-            throw new Error(`One recording at a time\n${USAGE}`);
         } else {
-            options.recording = argv[i];
+            options.recordings.push(argv[i]);
         }
     }
+    if (options.all && options.recordings.length) throw new Error(`--all already replays every recording; name none with it\n${USAGE}`);
     return options;
 }
 
-/** The recording to replay: the one named (as a path, or a file name in the recordings folder), else the newest. */
-function findRecording(name) {
-    if (name) {
-        for (const candidate of [path.resolve(name), path.join(RECORDINGS_DIR, name), path.join(RECORDINGS_DIR, `${name}.feature`)]) {
-            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-        }
-        throw new Error(`No recording ${name} (looked in ${RECORDINGS_DIR} too)`);
-    }
-    const recordings = fs.existsSync(RECORDINGS_DIR)
-        ? fs.readdirSync(RECORDINGS_DIR).filter(file => file.endsWith('.feature')).map(file => path.join(RECORDINGS_DIR, file))
+/** Every recording in `dir`, oldest first. */
+function recordingsIn(dir = RECORDINGS_DIR) {
+    const recordings = fs.existsSync(dir)
+        ? fs.readdirSync(dir).filter(file => file.endsWith('.feature')).map(file => path.join(dir, file))
         : [];
-    if (!recordings.length) throw new Error(`No recordings in ${RECORDINGS_DIR} yet`);
-    return recordings.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    if (!recordings.length) throw new Error(`No recordings in ${dir} yet`);
+    return recordings.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
+}
+
+/** A recording named as a path, or as a file name in the recordings folder (with or without .feature). */
+function findRecording(name, dir = RECORDINGS_DIR) {
+    for (const candidate of [path.resolve(name), path.join(dir, name), path.join(dir, `${name}.feature`)]) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    }
+    throw new Error(`No recording ${name} (looked in ${dir} too)`);
+}
+
+/**
+ * What to replay, every name looked up before anything runs, so a mistyped
+ * one fails at once instead of after the others' runs.
+ */
+function chooseRecordings(options, dir = RECORDINGS_DIR) {
+    if (options.all) return recordingsIn(dir);
+    if (options.recordings.length) return options.recordings.map(name => findRecording(name, dir));
+    return recordingsIn(dir).slice(-1);
 }
 
 /** Every report.json under `dir`. */
@@ -65,9 +80,9 @@ function reportsIn(dir) {
     });
 }
 
-/** What a Kraken report says: steps that passed, and the first one that didn't, with its error. */
-function summarize(reportFile) {
-    const steps = JSON.parse(fs.readFileSync(reportFile, 'utf8'))
+/** What a Kraken report (its report.json, read) says: steps that passed, and the first one that didn't, with its error. */
+function summarize(report) {
+    const steps = report
         .flatMap(feature => feature.elements || [])
         .flatMap(scenario => scenario.steps || [])
         .filter(step => !['Before', 'After'].includes((step.keyword || '').trim()));
@@ -133,25 +148,36 @@ function runOnce(recording) {
             return { ok: false, text: `Kraken produced no report:\n${output}`, kept };
         }
         const moved = reports[0].replace(path.join(runDir, 'reports'), path.join(TESTING_DIR, 'reports'));
-        return { ...summarize(moved), kept };
+        return { ...summarize(JSON.parse(fs.readFileSync(moved, 'utf8'))), kept };
     } finally {
         fs.rmSync(runDir, { recursive: true, force: true });
     }
 }
 
-function main() {
-    const options = parseArguments(process.argv.slice(2));
-    const recording = findRecording(options.recording);
-    console.log(`Replaying ${path.basename(recording)}${options.times > 1 ? ` ${options.times} times` : ''}`);
+/** Replays `recording` `times` times, saying how each run went. @returns whether every run passed */
+function replayRecording(recording, times) {
+    console.log(`Replaying ${path.basename(recording)}${times > 1 ? ` ${times} times` : ''}`);
     let passedRuns = 0;
-    for (let run = 1; run <= options.times; run++) {
+    for (let run = 1; run <= times; run++) {
         const result = runOnce(recording);
         if (result.ok) passedRuns++;
         console.log(`Run ${run}: ${result.text}`);
         if (result.kept) console.log(`    report: ${path.relative(process.cwd(), result.kept)}`);
     }
-    if (options.times > 1) console.log(`${passedRuns} of ${options.times} runs passed`);
-    process.exitCode = passedRuns === options.times ? 0 : 1;
+    if (times > 1) console.log(`${passedRuns} of ${times} runs passed`);
+    return passedRuns === times;
+}
+
+function main() {
+    const options = parseArguments(process.argv.slice(2));
+    const recordings = chooseRecordings(options);
+    let reproduced = 0;
+    recordings.forEach((recording, index) => {
+        if (index) console.log('');
+        if (replayRecording(recording, options.times)) reproduced++;
+    });
+    if (recordings.length > 1) console.log(`\n${reproduced} of ${recordings.length} recordings passed every run`);
+    process.exitCode = reproduced === recordings.length ? 0 : 1;
 }
 
 if (require.main === module) {
@@ -163,4 +189,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { moveSync, prepareRunDir };
+module.exports = { moveSync, prepareRunDir, parseArguments, chooseRecordings, summarize };

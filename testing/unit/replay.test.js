@@ -1,13 +1,14 @@
 // Run from the repo root:  node --test testing/unit/*.test.js
 //
-// npm run replay (testing/replay.js): the folder each Kraken run gets, and
-// bringing its report back. Kraken itself is not run here.
+// npm run replay (testing/replay.js): which recordings it replays, the folder
+// each Kraken run gets, and bringing its report back. Kraken itself is not
+// run here.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { moveSync, prepareRunDir } = require('../replay');
+const { moveSync, prepareRunDir, parseArguments, chooseRecordings } = require('../replay');
 
 const testingDir = path.join(__dirname, '..');
 
@@ -60,4 +61,46 @@ test('a run folder holds only the recording, and reaches the step definitions wh
     assert.equal(fs.lstatSync(path.join(runDir, 'node_modules')).isSymbolicLink(), true);
     assert.equal(fs.lstatSync(path.join(runDir, 'mobile.json')).isFile(), true);
     assert.equal(fs.readFileSync(path.join(runDir, 'mobile.json'), 'utf8'), fs.readFileSync(path.join(testingDir, 'mobile.json'), 'utf8'));
+});
+
+test('several recordings can be named at once, or every one with --all', () => {
+    assert.deepEqual(parseArguments([]), { recordings: [], all: false, times: 1 });
+    assert.deepEqual(parseArguments(['a.feature', 'b', '--times', '3']), { recordings: ['a.feature', 'b'], all: false, times: 3 });
+    assert.deepEqual(parseArguments(['--all', '--times', '2']), { recordings: [], all: true, times: 2 });
+    assert.throws(() => parseArguments(['--all', 'a.feature']), /--all already replays every recording/);
+    assert.throws(() => parseArguments(['--times', '0']), /positive whole number/);
+    assert.throws(() => parseArguments(['--every']), /Unknown option --every/);
+});
+
+/** A recordings folder with `names`, each one a minute newer than the one before. */
+function recordingsFolder(names) {
+    const dir = temporaryDir();
+    names.forEach((name, index) => {
+        const file = path.join(dir, name);
+        fs.writeFileSync(file, 'Feature: example\n');
+        const time = new Date(Date.UTC(2026, 0, 1, 12, index));
+        fs.utimesSync(file, time, time);
+    });
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a recording');
+    return dir;
+}
+
+test('with no recording named, the newest is replayed; with --all, every one, oldest first', () => {
+    const dir = recordingsFolder(['first.feature', 'second.feature', 'third.feature']);
+
+    assert.deepEqual(chooseRecordings(parseArguments([]), dir), [path.join(dir, 'third.feature')]);
+    assert.deepEqual(chooseRecordings(parseArguments(['--all']), dir), ['first', 'second', 'third'].map(name => path.join(dir, `${name}.feature`)));
+});
+
+test('recordings named are replayed in the order given, and a mistyped one stops the run before any replay', () => {
+    const dir = recordingsFolder(['first.feature', 'second.feature']);
+
+    assert.deepEqual(chooseRecordings(parseArguments(['second', 'first.feature']), dir), [path.join(dir, 'second.feature'), path.join(dir, 'first.feature')]);
+    assert.throws(() => chooseRecordings(parseArguments(['first', 'secnod']), dir), /No recording secnod/);
+});
+
+test('an empty recordings folder says so', () => {
+    const dir = temporaryDir();
+    assert.throws(() => chooseRecordings(parseArguments(['--all']), dir), /No recordings in/);
+    assert.throws(() => chooseRecordings(parseArguments([]), path.join(dir, 'missing')), /No recordings in/);
 });

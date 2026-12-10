@@ -1,0 +1,576 @@
+/* EyeNav's look on Kraken's HTML report, as the panel serves it: the same
+   palette, type, cards and buttons as style.css (the extension's), laid over
+   Kraken's own Bootstrap and gentelella styles. Every rule is under
+   [data-eyenav-report], which the panel puts on the report's <body>, so it
+   wins over Kraken's without !important; the few !important ones beat the
+   colors Kraken's charts set inline. */
+
+:root {
+    --page: #f5f5f5;
+    --card: #fff;
+    --border: #e6e6e6;
+    --title: #222;
+    --text: #333;
+    --muted: #666;
+    --faint: #777;
+    --hover: #ececec;
+    --teal: #1fae8c;
+    --indigo: #5a45cf;
+    --error: #c62828;
+    --error-soft: #fdeceb;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+[data-eyenav-report] {
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--text);
+    background-color: var(--page);
+}
+
+[data-eyenav-report] h1,
+[data-eyenav-report] h2,
+[data-eyenav-report] h3,
+[data-eyenav-report] h4,
+[data-eyenav-report] table,
+[data-eyenav-report] input,
+[data-eyenav-report] select,
+[data-eyenav-report] .tooltip {
+    font-family: 'Inter', sans-serif;
+}
+
+[data-eyenav-report] a {
+    color: var(--indigo);
+    font-weight: 600;
+}
+
+[data-eyenav-report] a:hover {
+    color: #44339f;
+}
+
+[data-eyenav-report] a:focus,
+[data-eyenav-report] input:focus,
+[data-eyenav-report] select:focus {
+    outline: none;
+}
+
+[data-eyenav-report] a:focus-visible,
+[data-eyenav-report] input:focus-visible,
+[data-eyenav-report] select:focus-visible,
+[data-eyenav-report] .step_image:focus-visible {
+    outline: 3px solid yellow;
+    outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- header */
+
+.eyenav-topbar {
+    display: flex;
+    align-items: center;
+    padding: 14px 28px;
+    background-color: var(--card);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.eyenav-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.eyenav-brand p {
+    margin: 0;
+}
+
+.eyenav-name {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text);
+}
+
+.eyenav-subtitle {
+    font-size: 12px;
+    margin-top: 2px;
+    color: var(--faint);
+}
+
+/* Kraken's own bar, which only says "Report": the header above says it. */
+[data-eyenav-report] nav.navbar {
+    display: none;
+}
+
+/* --------------------------------------------------------------- layout */
+
+/* As wide as the panel's own page. */
+[data-eyenav-report] .main_conainer {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px 28px 32px;
+}
+
+/* Kraken puts the overview's row inside the charts' row: without this its
+   card would stick out of the page's edge by Bootstrap's gutter. */
+[data-eyenav-report] .main_conainer > .row > .row {
+    margin: 0;
+}
+
+[data-eyenav-report] .page-title {
+    padding: 0 0 16px;
+}
+
+[data-eyenav-report] .page-title h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--title);
+}
+
+[data-eyenav-report] .page-title h1 small {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- cards */
+
+[data-eyenav-report] .x_panel {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+[data-eyenav-report] .fixed_height_320 {
+    height: auto;
+    min-height: 260px;
+}
+
+[data-eyenav-report] .x_title {
+    border-bottom: none;
+    padding: 0;
+    margin: 0 0 14px;
+}
+
+[data-eyenav-report] .x_title h2 {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--title);
+    white-space: normal;
+}
+
+[data-eyenav-report] .x_title h2 small {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+[data-eyenav-report] .x_content {
+    padding: 0;
+    margin: 0;
+}
+
+/* ------------------------------------------------- charts (passed/failed) */
+
+[data-eyenav-report] table.chart th p {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--faint);
+}
+
+[data-eyenav-report] table.chart th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--faint);
+}
+
+[data-eyenav-report] table td.chart .total {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--title);
+}
+
+[data-eyenav-report] table.tile_info td p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text);
+}
+
+[data-eyenav-report] table.tile_info td.percentage {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--title);
+    font-variant-numeric: tabular-nums;
+}
+
+[data-eyenav-report] .passed-color {
+    color: var(--teal);
+}
+
+[data-eyenav-report] .failed-color {
+    color: var(--error);
+}
+
+/* -------------------------------------------------------------- tables */
+
+[data-eyenav-report] .table-bordered,
+[data-eyenav-report] .table-responsive {
+    border: none;
+}
+
+[data-eyenav-report] .table > thead > tr > th,
+[data-eyenav-report] .table-bordered > thead > tr > th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--faint);
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+}
+
+[data-eyenav-report] .table > tbody > tr > td,
+[data-eyenav-report] .table-bordered > tbody > tr > td {
+    font-size: 13px;
+    border: none;
+    border-top: 1px solid var(--border);
+    padding: 10px;
+    vertical-align: middle;
+    color: var(--text);
+}
+
+[data-eyenav-report] .table-striped > tbody > tr:nth-of-type(odd) {
+    background-color: transparent;
+}
+
+[data-eyenav-report] .table > tbody > tr:hover {
+    background-color: var(--page);
+}
+
+[data-eyenav-report] .dataTables_wrapper label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+[data-eyenav-report] .dataTables_wrapper select,
+[data-eyenav-report] .dataTables_wrapper input[type='search'] {
+    height: auto;
+    font-size: 13px;
+    color: var(--text);
+    padding: 6px 12px;
+    margin: 0 6px;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: none;
+}
+
+[data-eyenav-report] .dataTables_info {
+    font-size: 12px;
+    color: var(--faint);
+}
+
+[data-eyenav-report] .pagination > li > a,
+[data-eyenav-report] .pagination > li > span {
+    margin-left: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    background-color: var(--page);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+}
+
+[data-eyenav-report] .pagination > li > a:hover {
+    background-color: var(--hover);
+}
+
+[data-eyenav-report] .pagination > .active > a,
+[data-eyenav-report] .pagination > .active > a:hover,
+[data-eyenav-report] .pagination > .active > a:focus {
+    color: #fff;
+    background-color: #000;
+    border-color: #000;
+}
+
+[data-eyenav-report] .pagination > .disabled > a,
+[data-eyenav-report] .pagination > .disabled > a:hover {
+    color: #999;
+    background-color: var(--page);
+    border-color: var(--border);
+}
+
+/* --------------------------------------------- devices (the report's start) */
+
+[data-eyenav-report] .devices-list {
+    padding: 0;
+}
+
+[data-eyenav-report] .devices-list > .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 0 0 8px;
+}
+
+/* Bootstrap's clearfix would be one more card in the row. */
+[data-eyenav-report] .devices-list > .row::before,
+[data-eyenav-report] .devices-list > .row::after {
+    display: none;
+}
+
+[data-eyenav-report] .ui-card {
+    float: none;
+    width: 260px;
+    margin: 0;
+    padding: 20px;
+    text-align: left;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+}
+
+[data-eyenav-report] .ui-card:hover {
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+
+[data-eyenav-report] .device-container,
+[data-eyenav-report] .device-container > .row {
+    width: auto;
+    margin: 0;
+    padding: 0;
+}
+
+/* The device's icon, round as the cards' icons in the panel. */
+[data-eyenav-report] .device-os-icon i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
+    border-radius: 50%;
+    color: #000;
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+[data-eyenav-report] .device-title {
+    margin-top: 12px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--title);
+}
+
+[data-eyenav-report] .device-info {
+    font-size: 12px;
+    color: var(--faint);
+    word-break: break-all;
+}
+
+[data-eyenav-report] .result-btn {
+    margin-top: 16px;
+}
+
+/* "See Results": the panel's primary button. */
+[data-eyenav-report] .result-btn a {
+    display: inline-flex;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    background-color: #000;
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    transition: background-color 0.2s ease;
+}
+
+[data-eyenav-report] .result-btn a:hover {
+    color: #fff;
+    background-color: #333;
+}
+
+/* Each feature's flow of steps, one dot per step. */
+[data-eyenav-report] .main_conainer > .container-fluid {
+    padding: 0;
+}
+
+[data-eyenav-report] .main_conainer > .container-fluid > .row {
+    margin: 0;
+}
+
+/* Each feature's name, set apart from the devices or the feature above. */
+[data-eyenav-report] .main_conainer > .container-fluid:not(.devices-list) .x_title {
+    margin-top: 24px;
+}
+
+[data-eyenav-report] .feature-flow {
+    padding: 8px 12px;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    margin-bottom: 20px;
+}
+
+[data-eyenav-report] .feature-flow circle[style*='119, 221, 119'] {
+    fill: var(--teal) !important;
+}
+
+[data-eyenav-report] .feature-flow circle[style*='255, 105, 97'] {
+    fill: var(--error) !important;
+}
+
+[data-eyenav-report] .feature-flow circle[style*='159, 159, 163'] {
+    fill: #bbb !important;
+}
+
+[data-eyenav-report] .feature-flow path.link,
+[data-eyenav-report] .feature-flow .legend rect {
+    stroke: var(--indigo) !important;
+    stroke-opacity: 0.18;
+}
+
+[data-eyenav-report] .feature-flow .legend rect {
+    fill: var(--indigo) !important;
+}
+
+[data-eyenav-report] .feature-flow text {
+    font-family: 'Inter', sans-serif;
+    font-size: 12px;
+    fill: var(--muted);
+}
+
+/* ---------------------------------------------------------------- steps */
+
+[data-eyenav-report] .scenario-step-container {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 9px 0;
+}
+
+[data-eyenav-report] .scenario-step-container:empty {
+    display: none;
+}
+
+[data-eyenav-report] .scenario-step-container:not(:empty) + .scenario-step-container {
+    border-top: 1px solid var(--border);
+}
+
+/* Bootstrap's .label is a badge: here it only holds the step's icon. */
+[data-eyenav-report] .scenario-step-container .label {
+    flex: 0 0 auto;
+    width: 22px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+    background: none;
+}
+
+[data-eyenav-report] .scenario-step-container .label .fa-2x {
+    font-size: 18px;
+}
+
+[data-eyenav-report] .scenario-step-container .text {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+[data-eyenav-report] .scenario-step-container .text .keyword.highlight {
+    font-size: inherit;
+    font-weight: 700;
+    color: var(--title);
+}
+
+[data-eyenav-report] .scenario-step-container .duration {
+    margin-left: 12px;
+    font-size: 12px;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* "+ Show Error" and the error it shows. */
+[data-eyenav-report] .scenario-step-container .text > a {
+    display: inline-block;
+    margin-left: 8px;
+    font-size: 12px;
+    text-decoration: underline !important;
+    text-underline-offset: 2px;
+}
+
+[data-eyenav-report] .scenario-step-container pre.info {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--error);
+    background-color: var(--error-soft);
+    border: none;
+    border-radius: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ---------------------------------------------------------- screenshots */
+
+[data-eyenav-report] .x_content > .container {
+    width: auto;
+    padding: 0;
+}
+
+[data-eyenav-report] .step_title {
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+[data-eyenav-report] .step_title_icon {
+    color: var(--faint);
+}
+
+[data-eyenav-report] .step_image {
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+[data-eyenav-report] .not_available {
+    margin-bottom: 16px;
+    padding: 24px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--faint);
+    background-color: var(--page);
+    border: 1px dashed #d6d6d6;
+    border-radius: 10px;
+}
+
+/* -------------------------------------------------------------- narrow */
+
+@media (max-width: 980px) {
+    .eyenav-topbar {
+        padding: 12px 16px;
+    }
+
+    [data-eyenav-report] .main_conainer {
+        padding: 16px;
+    }
+}

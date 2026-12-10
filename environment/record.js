@@ -63,6 +63,15 @@ function untilClosed(context) {
         context.once('close', resolve);
         process.once('SIGINT', close);
         process.once('SIGTERM', close);
+        // Opened by the control panel (interface/front), which asks for the
+        // window to close over this channel: on Windows a signal would end
+        // this process at once, without closing the browser or deleting its
+        // profile. The panel going away closes it too.
+        if (process.channel) {
+            process.on('message', (message) => { if (message === 'close') close(); });
+            process.once('disconnect', close);
+            process.channel.unref();
+        }
     });
 }
 
