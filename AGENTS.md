@@ -28,9 +28,9 @@ Recordings are written to `backend/test_sessions/` (with `events/` and `transcri
 
 ```
 Play in the popup or side panel ── POST /start ──> backend: a session starts, the .feature gets its header
-a click, a key, a scroll on the page ──> content.js ──> background.js ── POST /tag-info, /input-info… ──┐
-Back, Forward, reload, tabs, the address ──> background.js (chrome.webNavigation, chrome.tabs) ──────────┤
-a voice command ──> voice_control.py ───────────────────────────────────────────────────────────────────┤
+a click, a field's text, Enter or Escape, a scroll on the page ──> content.js ──> background.js ── POST /tag-info, /input-info… ──┐
+Back, Forward, reload, tabs, the address ──> background.js (chrome.webNavigation, chrome.tabs) ───────────────────────────────────┤
+a voice command ──> voice_control.py ─────────────────────────────────────────────────────────────────────────────────────────────┤
                          main.py ──> event_bus ──> interaction_logger ──> feature_writer ──> one step in the .feature
 Stop ── POST /stop ──> the session ends and the .feature is complete
 
@@ -46,7 +46,7 @@ npm run replay ──> testing/replay.js ──> Kraken ──> hooks.js opens t
 3. **One change reaches every layer, with tests on each.** An interaction crosses `content.js` or `background.js`, `main.py`, `event_model.py`, `feature_writer.py` and `step.js`. When you change one, check the others, and test each side: the backend with `unittest`, the extension and the replay with `node --test`. The [add-recorded-action](.claude/skills/add-recorded-action/SKILL.md) skill lists every place.
 4. **Wait for a condition, never for a fixed time.** The replay waits for an element, a document or an address, each with a timeout. Don't add sleeps to make a step pass: find what it should wait for.
 5. **macOS and Windows both work.** A fix for one leaves the other exactly as it was: branch on `process.platform` or `platform.system()`, and pin the untouched side with a test. [docs/agents/platforms.md](docs/agents/platforms.md) has the differences.
-6. **Private by default.** A recording holds what someone typed. Password fields, payment card fields and one-time codes are never recorded, and secret URL parameters are written as `*`. The backend logs an event's source and type; what was typed or dictated is logged only at DEBUG. The recording folders are owner-only on macOS.
+6. **Private by default.** What someone types or dictates is recorded: it is in the `.feature`, the events and the transcription. That is why those files are owner-only on macOS and never go into git. Password fields, payment card fields and one-time codes are never recorded, and secret URL parameters are written as `*`. The backend's console log is not private: it names an event's source and type, and shows what was typed or dictated only at DEBUG.
 7. **Only EyeNav talks to the backend, and only the panel's page talks to the panel.** The backend accepts only the extension's pinned origin (`backend/security.py`) and listens on loopback. The panel checks the Host and Origin of every request. A new endpoint goes behind the same checks.
 8. **English in code, both languages in the interface.** Code, comments, docs and commit messages are in English. Text the user sees exists in English and Spanish: `extension/locales/` and `interface/front/public/strings.js`.
 9. **Comments say why.** The code explains, in full sentences, why it does what it does and what breaks otherwise. Keep that style, and keep the comment true when you change the code.
