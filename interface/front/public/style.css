@@ -31,12 +31,18 @@
     font-family: 'Inter', sans-serif;
 }
 
+/* The header on top, the output bar at the bottom, and the sections
+   between them, which scroll by themselves. */
 body {
     background-color: var(--page);
     color: var(--text);
     font-size: 14px;
     line-height: 1.45;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);   /* Never wider than the window: what doesn't fit scrolls inside it. */
 }
 
 [hidden] {
@@ -73,6 +79,15 @@ h3 {
     flex: 1 1 auto;
 }
 
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
 code,
 pre {
     font-family: var(--mono);
@@ -84,6 +99,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 a:focus-visible,
+h2:focus-visible,
 .output:focus-visible,
 .recent-url:focus-visible {
     outline: 3px solid yellow;
@@ -100,9 +116,6 @@ a:focus-visible,
     padding: 14px 28px;
     background-color: var(--card);
     border-bottom: 1px solid var(--border);
-    position: sticky;
-    top: 0;
-    z-index: 10;
 }
 
 .brand {
@@ -166,6 +179,24 @@ a:focus-visible,
 
 .chip.other .dot {
     background-color: var(--indigo);
+}
+
+.chip.warn .dot {
+    background-color: #e0a030;
+}
+
+.chip.error .dot {
+    background-color: var(--error);
+}
+
+/* The setup check's chip leads to it, in Settings. */
+.chip-link {
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.chip-link:hover {
+    background-color: var(--hover);
 }
 
 @keyframes pulse {
@@ -257,8 +288,8 @@ a:focus-visible,
 /* -------------------------------------------------------------- banners */
 
 .banner {
-    max-width: 1320px;
-    margin: 14px auto 0;
+    max-width: 1080px;
+    margin: 0 auto 14px;
     padding: 10px 16px;
     font-size: 13px;
     border-radius: 16px;
@@ -285,35 +316,98 @@ a:focus-visible,
 
 /* --------------------------------------------------------------- layout */
 
-.grid {
+.shell {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 20px;
-    max-width: 1320px;
-    margin: 0 auto;
-    padding: 20px 28px 32px;
-    align-items: start;
+    grid-template-columns: 220px minmax(0, 1fr);
+    min-height: 0;
 }
 
-.column {
+.sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 20px 12px;
+    background-color: var(--card);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    border-radius: 14px;
+    white-space: nowrap;
+}
+
+.nav-link:hover {
+    background-color: var(--page);
+    color: var(--title);
+}
+
+.nav-link[aria-current='page'] {
+    background-color: var(--page);
+    color: #000;
+}
+
+/* A task running there, or something to install in Settings. */
+.nav-status.running,
+.nav-status.problem {
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+
+.nav-status.running {
+    background-color: var(--indigo);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+.nav-status.problem {
+    background-color: var(--error);
+}
+
+.content {
+    overflow-y: auto;
+    padding: 20px 28px 32px;
+}
+
+.view {
     display: flex;
     flex-direction: column;
     gap: 20px;
-    min-width: 0;
+    max-width: 1080px;
+    margin: 0 auto;
 }
 
-.card-output {
-    grid-column: 1 / -1;
-}
-
-@media (max-width: 980px) {
-    .grid {
-        grid-template-columns: minmax(0, 1fr);
-        padding: 16px;
-    }
-
+@media (max-width: 860px) {
     .topbar {
         padding: 12px 16px;
+    }
+
+    /* The side menu turns into a row of tabs under the header. */
+    .shell {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .sidebar {
+        flex-direction: row;
+        padding: 8px 12px;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+    }
+
+    .content {
+        padding: 16px;
     }
 }
 
@@ -352,6 +446,14 @@ a:focus-visible,
     margin-top: 3px;
 }
 
+/* Record and Replay are numbered, as they are done: 1, then 2. */
+.card-icon.step {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    background-color: #000;
+}
+
 /* -------------------------------------------------------------- buttons */
 
 .button {
@@ -373,12 +475,12 @@ a:focus-visible,
     transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
 }
 
-.button:hover:not(:disabled) {
+.button:hover:not(:disabled, [aria-disabled='true']) {
     background-color: var(--hover);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
-.button:active:not(:disabled) {
+.button:active:not(:disabled, [aria-disabled='true']) {
     transform: scale(0.98);
 }
 
@@ -388,11 +490,12 @@ a:focus-visible,
     border-color: #000;
 }
 
-.button-primary:hover:not(:disabled) {
+.button-primary:hover:not(:disabled, [aria-disabled='true']) {
     background-color: #333;
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
     cursor: not-allowed;
     color: #999;
     background-color: var(--page);
@@ -417,14 +520,6 @@ a:focus-visible,
     text-underline-offset: 2px;
 }
 
-.link-button.danger {
-    color: var(--error);
-}
-
-.link-button:disabled {
-    color: #999;
-    cursor: not-allowed;
-}
 
 .actions {
     display: flex;
@@ -443,6 +538,7 @@ a:focus-visible,
 }
 
 input[type='text'],
+input[type='search'],
 input[type='number'],
 select {
     font-size: 14px;
@@ -558,24 +654,24 @@ input[type='radio'] {
     font-weight: 600;
 }
 
-.environment {
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-}
-
 .environment-line {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 8px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
 }
 
 .environment-form {
-    margin-top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
+}
+
+.environment-form .actions {
+    align-items: center;
 }
 
 .fields {
@@ -706,8 +802,8 @@ input[type='radio'] {
     cursor: pointer;
 }
 
-.task-bench .times {
-    margin-top: 10px;
+.bench-times {
+    margin-top: 12px;
 }
 
 .confirm {
@@ -723,11 +819,12 @@ input[type='radio'] {
 }
 
 .bench-last {
-    margin-top: 12px;
+    margin-top: 16px;
 }
 
 .bench-last table {
     width: 100%;
+    max-width: 560px;
     margin-top: 6px;
     border-collapse: collapse;
     font-size: 12px;
@@ -830,6 +927,17 @@ input[type='radio'] {
     color: var(--muted);
 }
 
+.diag-fix > .button {
+    align-self: flex-start;
+}
+
+.diag-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
 .command-line {
     display: flex;
     align-items: center;
@@ -849,7 +957,61 @@ input[type='radio'] {
 
 /* --------------------------------------------------------------- replay */
 
+.list-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-bottom: 12px;
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.search {
+    flex: 0 1 260px;
+    margin-left: auto;
+    padding: 6px 14px;
+    font-size: 13px;
+}
+
+.filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    background-color: var(--page);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    cursor: pointer;
+}
+
+.filter:hover {
+    background-color: var(--hover);
+}
+
+.filter[aria-pressed='true'] {
+    color: #fff;
+    background-color: #000;
+    border-color: #000;
+}
+
+.filter .count {
+    font-weight: 500;
+    opacity: 0.75;
+}
+
+/* Stays on top of the list while it scrolls, with its Replay button. */
 .replay-bar {
+    position: sticky;
+    top: -20px;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -860,24 +1022,20 @@ input[type='radio'] {
     border-radius: 18px;
 }
 
-/* Scrolls by itself, so the output below stays in reach however many recordings there are. */
+.loading {
+    margin-top: 14px;
+}
+
 .recording-list {
     list-style: none;
     display: flex;
     flex-direction: column;
     gap: 8px;
     margin-top: 14px;
-    max-height: calc(100vh - 230px);
-    min-height: 240px;
-    overflow-y: auto;
-    padding: 4px;
-}
-
-.recording-list:empty {
-    min-height: 0;
 }
 
 .recording {
+    position: relative;
     padding: 12px 14px;
     border: 1px solid var(--border);
     border-radius: 18px;
@@ -1006,6 +1164,70 @@ input[type='radio'] {
     color: var(--warning);
 }
 
+/* The ⋯ menu: save, show in its folder, delete. */
+.menu {
+    position: relative;
+    margin-left: auto;
+}
+
+.menu-button {
+    width: 30px;
+    height: 26px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--muted);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    cursor: pointer;
+}
+
+.menu-button:hover,
+.menu-button[aria-expanded='true'] {
+    background-color: var(--page);
+    border-color: var(--border);
+}
+
+.menu-list {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    padding: 6px;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.menu-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    text-align: left;
+    color: var(--title);
+    background: none;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.menu-item:hover:not(:disabled) {
+    background-color: var(--page);
+}
+
+.menu-item.danger {
+    color: var(--error);
+}
+
+.menu-item:disabled {
+    color: #999;
+    cursor: not-allowed;
+}
+
 .feature {
     margin-top: 10px;
     padding: 12px 14px;
@@ -1039,10 +1261,92 @@ input[type='radio'] {
 
 /* --------------------------------------------------------------- output */
 
-.output-head {
+.dock {
+    background-color: var(--card);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.dock-bar {
+    display: flex;
     align-items: center;
+    gap: 14px;
+    padding: 8px 28px;
+}
+
+.dock-title button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--title);
+    background: none;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.dock-title button:hover {
+    background-color: var(--page);
+}
+
+/* Points up while the output is closed: it opens upwards. */
+.chevron {
+    width: 8px;
+    height: 8px;
+    border-left: 2px solid currentColor;
+    border-top: 2px solid currentColor;
+    transform: translateY(2px) rotate(45deg);
+    transition: transform 0.2s ease;
+}
+
+[aria-expanded='true'] .chevron {
+    transform: translateY(-2px) rotate(225deg);
+}
+
+.dock-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--faint);
+}
+
+.dock-status.running {
+    color: var(--indigo);
+    font-weight: 600;
+}
+
+.dock-status.ok {
+    color: #127a60;
+}
+
+.dock-status.failed {
+    color: var(--error);
+}
+
+.dock-body {
+    padding: 0 28px 14px;
+}
+
+.dock-tools {
+    display: flex;
     flex-wrap: wrap;
-    margin-bottom: 12px;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+@media (max-width: 860px) {
+    .dock-bar,
+    .dock-body {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
 }
 
 .tabs {
@@ -1071,7 +1375,7 @@ input[type='radio'] {
 }
 
 .output {
-    height: 320px;
+    height: min(320px, 38vh);
     overflow: auto;
     padding: 12px 14px;
     background-color: #1d1d1f;

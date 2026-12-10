@@ -49,8 +49,11 @@ test('environment.json mistakes are reported, not ignored', () => {
     const { colorScheme, ...older } = valid;
     assert.equal(loadEnvironmentConfig(writeConfig(older)).colorScheme, 'light');
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, colorScheme: 'auto' })), /"colorScheme"/);
-    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: '1280', height: 800 } })), /positive integer/);
-    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 0, height: 800 } })), /positive integer/);
+    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: '1280', height: 800 } })), /"window"/);
+    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 0, height: 800 } })), /"window"/);
+    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 5, height: 800 } })), /"width" from 200 to 7680/);
+    assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 1280, height: 4321 } })), /"height" from 200 to 4320/);
+    assert.equal(loadEnvironmentConfig(writeConfig({ ...valid, window: { width: 200, height: 4320 } })).window.height, 4320);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, locale: '' })), /"locale"/);
     assert.throws(() => loadEnvironmentConfig(writeConfig({ ...valid, timezone: undefined })), /"timezone"/);
 });

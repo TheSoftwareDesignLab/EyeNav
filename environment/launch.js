@@ -66,8 +66,12 @@ function parseTargetUrl(value) {
     return url.href;
 }
 
-function isPositiveInteger(value) {
-    return Number.isInteger(value) && value > 0;
+// The window sizes environment.json may ask for, from a small window to an
+// 8K screen; the control panel's form offers the same (its min and max).
+const WINDOW_LIMITS = { width: [200, 7680], height: [200, 4320] };
+
+function isWindowSide(value, [min, max]) {
+    return Number.isInteger(value) && value >= min && value <= max;
 }
 
 /**
@@ -88,8 +92,9 @@ function loadEnvironmentConfig(file = CONFIG_PATH) {
  */
 function checkEnvironmentConfig(config, source = CONFIG_PATH) {
     const { window: size, locale, timezone, colorScheme = 'light' } = config || {};
-    if (!size || !isPositiveInteger(size.width) || !isPositiveInteger(size.height)) {
-        throw new Error(`${source}: "window" needs a positive integer "width" and "height"`);
+    if (!size || !isWindowSide(size.width, WINDOW_LIMITS.width) || !isWindowSide(size.height, WINDOW_LIMITS.height)) {
+        const [width, height] = [WINDOW_LIMITS.width, WINDOW_LIMITS.height].map(([min, max]) => `${min} to ${max}`);
+        throw new Error(`${source}: "window" needs a whole "width" from ${width} and "height" from ${height}`);
     }
     if (typeof locale !== 'string' || !isLanguageTag(locale)) throw new Error(`${source}: "locale" must be a language tag such as "en-US" or "es-CO"`);
     if (typeof timezone !== 'string' || !isTimezone(timezone)) throw new Error(`${source}: "timezone" must be an IANA name such as "UTC" or "America/Bogota"`);
@@ -283,6 +288,7 @@ module.exports = {
     BACKEND_STATUS_URL,
     CONFIG_PATH,
     CLEAN_ENVIRONMENT_FLAG,
+    WINDOW_LIMITS,
     parseTargetUrl,
     loadEnvironmentConfig,
     checkEnvironmentConfig,

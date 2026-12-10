@@ -49,9 +49,14 @@ const app = {
     connected: false,
     pending: new Set(),
     errors: {},
+    view: 'record',     // The section shown: record, tests, bench or settings.
+    dockOpen: false,    // Whether the output under every section is open.
     recordings: [],
     recordingsLoaded: false,
     readingReports: false,
+    search: '',         // What the recordings list is searched for.
+    show: 'all',        // Which recordings it shows: all, failed or never (replayed).
+    menu: null,         // The recording whose ⋯ menu is open.
     trashing: null,     // The recording whose deletion is being confirmed.
     notice: null,       // What the last deletion did, until the next action.
     selected: new Set(),
@@ -110,6 +115,46 @@ function setMessage(node, text, kind = null) {
     node.classList.remove('message-ok', 'message-error', 'message-warning');
     if (kind && node.classList.contains('message')) node.classList.add(`message-${kind}`);
 }
+
+// ----------------------------------------------------------- navigation
+
+// The sections in the side menu. The address says which one is shown
+// (#tests…), so reloading the page or going back keeps it.
+const VIEWS = ['record', 'tests', 'bench', 'settings'];
+
+function showView({ focus = false } = {}) {
+    const asked = location.hash.slice(1);
+    app.view = VIEWS.includes(asked) ? asked : VIEWS[0];
+    for (const view of $$('.view')) view.hidden = view.dataset.view !== app.view;
+    for (const link of $$('.nav-link')) {
+        if (link.dataset.view === app.view) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+    if (focus) {
+        $('#content').scrollTop = 0;
+        $('.view:not([hidden]) h2').focus({ preventScroll: true });
+    }
+}
+
+window.addEventListener('hashchange', () => showView({ focus: true }));
+
+/** Marks in the side menu the section a task is running in, and Settings when something isn't installed. */
+function renderNav() {
+    const { job } = app.state;
+    const running = job ? ({ replay: 'record', bench: 'bench', install: 'settings' }[job.kind] || 'tests') : null;
+    const problems = (app.diagnostics || []).filter(check => check.status !== 'ok').length;
+    for (const link of $$('.nav-link')) {
+        const { view } = link.dataset;
+        let [kind, text] = ['', ''];
+        if (view === running) [kind, text] = ['running', t('nav.running')];
+        else if (view === 'settings' && problems) [kind, text] = ['problem', problemsText(problems)];
+        const status = $('.nav-status', link);
+        status.className = `nav-status ${kind}`;
+        status.replaceChildren(...(text ? [el('span', { className: 'sr-only', text })] : []));
+    }
+}
+
+const problemsText = count => (count === 1 ? t('diag.chipProblem') : t('diag.chipProblems', { count }));
 
 // --------------------------------------------------------------- header
 
@@ -272,6 +317,7 @@ async function loadEnvironment() {
     try {
         app.environment = await api('GET', '/api/environment');
         app.errors.environmentLoad = null;
+        fillEnvironmentForm();
     } catch (error) {
         app.errors.environmentLoad = error;
     }
@@ -289,31 +335,20 @@ function renderEnvironment() {
             scheme: t(`environment.${config.colorScheme}`),
         })
         : app.errors.environmentLoad ? errorText(app.errors.environmentLoad) : '';
-    $('#environment-edit').hidden = !config;
     setMessage($('#environment-message'), app.errors.environment ? errorText(app.errors.environment) : null, 'error');
 }
 
-function showEnvironmentForm(show) {
-    const form = $('#environment-form');
-    form.hidden = !show;
-    $('#environment-edit').setAttribute('aria-expanded', String(show));
-    if (!show) return;
+/** Puts the saved settings in the form in Settings. */
+function fillEnvironmentForm() {
     const config = app.environment;
-    form.elements.width.value = config.window.width;
-    form.elements.height.value = config.window.height;
-    form.elements.locale.value = config.locale;
-    form.elements.timezone.value = config.timezone;
-    form.elements.colorScheme.value = config.colorScheme;
-    app.errors.environment = null;
-    renderEnvironment();
-    form.elements.width.focus();
+    if (!config) return;
+    const { elements } = $('#environment-form');
+    elements.width.value = config.window.width;
+    elements.height.value = config.window.height;
+    elements.locale.value = config.locale;
+    elements.timezone.value = config.timezone;
+    elements.colorScheme.value = config.colorScheme;
 }
-
-$('#environment-edit').addEventListener('click', () => showEnvironmentForm($('#environment-form').hidden));
-$('#environment-cancel').addEventListener('click', () => {
-    showEnvironmentForm(false);
-    $('#environment-edit').focus();
-});
 
 $('#environment-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -326,8 +361,7 @@ $('#environment-form').addEventListener('submit', async (event) => {
             colorScheme: fields.colorScheme.value,
         });
         app.errors.environment = null;
-        showEnvironmentForm(false);
-        $('#environment-edit').focus();
+        fillEnvironmentForm();
         const saved = $('#environment-saved');
         saved.hidden = false;
         setTimeout(() => { saved.hidden = true; }, 3000);
@@ -362,6 +396,38 @@ async function loadRecordings() {
 }
 
 const recordingTitle = (recording) => recording.page || recording.url || recording.name;
+
+// What the list can show, as the buttons above it name it.
+const FILTERS = {
+    all: () => true,
+    failed: recording => Boolean(recording.runs[0] && !recording.runs[0].passed),
+    never: recording => recording.runs.length === 0,
+};
+
+/** Text as the search compares it: without case or accents, so "practica" finds "Práctica". */
+const plain = text => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** The recordings the list shows: those of the filter picked whose page, address or file has every word searched. */
+function shownRecordings() {
+    const words = plain(app.search).split(/\s+/).filter(Boolean);
+    return app.recordings.filter((recording) => {
+        const text = plain([recording.page, recording.url, recording.name].filter(Boolean).join(' '));
+        return FILTERS[app.show](recording) && words.every(word => text.includes(word));
+    });
+}
+
+function renderFilters() {
+    $('#replay-filters').replaceChildren(...Object.keys(FILTERS).map(name => el('button', {
+        type: 'button',
+        className: 'filter',
+        'aria-pressed': String(app.show === name),
+        dataset: { key: `filter:${name}` },
+        onclick: () => {
+            app.show = name;
+            renderRecordings();
+        },
+    }, [t(`replay.show.${name}`), ' ', el('span', { className: 'count', text: String(app.recordings.filter(FILTERS[name]).length) })])));
+}
 
 function lastRunBadge(recording) {
     const { job } = app.state;
@@ -409,18 +475,44 @@ function recordingRow(recording) {
         })))
         : null;
 
-    let saved;
+    let saved = null;
     if (recording.saved === 'same') saved = el('span', { className: 'saved', text: `✓ ${t('replay.saved')}` });
     else if (recording.saved === 'different') saved = el('span', { className: 'saved different', text: t('replay.savedDifferent') });
-    else {
-        saved = el('button', {
+
+    // What is done less often waits in the ⋯ menu.
+    const menuItem = (key, text, onclick, props = {}) => el('button', {
+        type: 'button',
+        className: 'menu-item',
+        dataset: { key: `${key}:${name}` },
+        text,
+        onclick: () => {
+            closeMenu(true);
+            onclick();
+        },
+        ...props,
+    });
+    const menuOpen = app.menu === name;
+    const menu = el('div', { className: 'menu' }, [
+        el('button', {
             type: 'button',
-            className: 'link-button',
-            dataset: { key: `save:${name}` },
-            text: t('replay.save'),
-            onclick: () => recordingAction(name, 'save'),
-        });
-    }
+            className: 'menu-button',
+            'aria-label': t('replay.more'),
+            'aria-expanded': String(menuOpen),
+            'aria-controls': `menu:${name}`,
+            dataset: { key: `menu:${name}` },
+            text: '⋯',
+            onclick: () => toggleMenu(name),
+        }),
+        menuOpen ? el('div', { className: 'menu-list', id: `menu:${name}` }, [
+            recording.saved ? null : menuItem('save', t('replay.save'), () => recordingAction(name, 'save')),
+            menuItem('reveal', t('replay.reveal'), () => recordingAction(name, 'reveal')),
+            menuItem('trash', t('replay.trash'), () => {
+                app.trashing = name;
+                renderRecordings();
+                focusKey(`trash-yes:${name}`);
+            }, { className: 'menu-item danger', disabled: replayingIt(name) || app.pending.has(`trash:${name}`) }),
+        ]) : null,
+    ]);
 
     const actions = el('div', { className: 'recording-actions' }, [
         el('button', {
@@ -433,25 +525,7 @@ function recordingRow(recording) {
         }),
         last && last.report ? el('a', { className: 'link-button', href: `/reports/${last.report}`, target: '_blank', rel: 'noopener', text: t('replay.report') }) : null,
         saved,
-        el('button', {
-            type: 'button',
-            className: 'link-button',
-            dataset: { key: `reveal:${name}` },
-            text: t('replay.reveal'),
-            onclick: () => recordingAction(name, 'reveal'),
-        }),
-        el('button', {
-            type: 'button',
-            className: 'link-button danger',
-            dataset: { key: `trash:${name}` },
-            text: t('replay.trash'),
-            disabled: replayingIt(name) || app.pending.has(`trash:${name}`),
-            onclick: () => {
-                app.trashing = name;
-                renderRecordings();
-                focusKey(`trash-yes:${name}`);
-            },
-        }),
+        menu,
     ]);
 
     const confirmTrash = app.trashing === name
@@ -504,25 +578,41 @@ function recordingRow(recording) {
 
 function renderRecordings() {
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    const shown = shownRecordings();
+    const listed = app.recordingsLoaded && !app.errors.recordings;
     $('#replay-loading').hidden = app.recordingsLoaded || Boolean(app.errors.recordings);
-    $('#replay-empty').hidden = !app.recordingsLoaded || app.recordings.length > 0 || Boolean(app.errors.recordings);
-    $('#recording-list').replaceChildren(...app.recordings.map(recordingRow));
-    if (focused) {
-        const again = $$('[data-key]').find(node => node.dataset.key === focused);
-        if (again) again.focus();
-    }
+    $('#replay-empty').hidden = !listed || app.recordings.length > 0;
+    $('#replay-no-match').hidden = !listed || app.recordings.length === 0 || shown.length > 0;
+    $('#list-tools').hidden = app.recordings.length === 0;
+    renderFilters();
+    $('#recording-list').replaceChildren(...shown.map(recordingRow));
+    if (focused) focusKey(focused);
     const { job } = app.state;
     app.replayKey = `${job && job.kind === 'replay' ? job.current : ''}|${app.connected}`;
     renderReplayBar();
 }
 
+/** Where a replay is: which recording, of how many. */
+function replayProgress(job) {
+    const recording = app.recordings.find(r => r.name === job.current);
+    const current = recording ? recordingTitle(recording) : job.current;
+    const names = job.names || [];
+    if (job.stopping) return t('tests.stopping');
+    if (!job.current) return t('replay.starting');
+    if (names.length > 1) return t('replay.runningOf', { current, index: names.indexOf(job.current) + 1, total: names.length });
+    return t('replay.running', { current });
+}
+
 function renderReplayBar() {
-    const total = app.recordings.length;
+    // "All" is every recording shown: with a filter or a search, those it leaves.
+    const shown = shownRecordings();
+    const shownSelected = shown.filter(recording => app.selected.has(recording.name)).length;
     const count = app.selected.size;
     const all = $('#replay-all');
-    all.checked = total > 0 && count === total;
-    all.indeterminate = count > 0 && count < total;
-    all.disabled = total === 0;
+    all.checked = shown.length > 0 && shownSelected === shown.length;
+    all.indeterminate = shownSelected > 0 && shownSelected < shown.length;
+    all.disabled = shown.length === 0;
+    $('#replay-all-text').textContent = shown.length === app.recordings.length ? t('replay.all') : t('replay.allShown', { count: shown.length });
     $('#replay-count').textContent = count === 1 ? t('replay.selectedOne') : t('replay.selected', { count });
 
     const { job } = app.state;
@@ -531,18 +621,7 @@ function renderReplayBar() {
     $('#replay-stop').hidden = !replaying;
     $('#replay-stop').disabled = Boolean(job && job.stopping);
     $('#replay-run').disabled = !app.connected || count === 0 || Boolean(job) || app.pending.has('replay');
-
-    let progress = null;
-    if (replaying) {
-        const recording = app.recordings.find(r => r.name === job.current);
-        const current = recording ? recordingTitle(recording) : job.current;
-        const names = job.names || [];
-        if (job.stopping) progress = t('tests.stopping');
-        else if (!job.current) progress = t('replay.starting');
-        else if (names.length > 1) progress = t('replay.runningOf', { current, index: names.indexOf(job.current) + 1, total: names.length });
-        else progress = t('replay.running', { current });
-    }
-    setMessage($('#replay-progress'), progress);
+    setMessage($('#replay-progress'), replaying ? replayProgress(job) : null);
 
     const result = app.state.results.replay;
     let message = null;
@@ -588,10 +667,31 @@ function focusKey(key) {
     if (node) node.focus();
 }
 
+function toggleMenu(name) {
+    app.menu = app.menu === name ? null : name;
+    renderRecordings();
+    if (app.menu) $(`[id="menu:${CSS.escape(name)}"] .menu-item:not(:disabled)`)?.focus();
+}
+
+/** Closes the ⋯ menu open, back on its button when `refocus`. */
+function closeMenu(refocus) {
+    const name = app.menu;
+    app.menu = null;
+    renderRecordings();
+    if (refocus) focusKey(`menu:${name}`);
+}
+
+document.addEventListener('click', (event) => {
+    if (app.menu && !event.target.closest('.menu')) closeMenu(false);
+});
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && app.menu) closeMenu(true);
+});
+
 function cancelTrash(name) {
     app.trashing = null;
     renderRecordings();
-    focusKey(`trash:${name}`);
+    focusKey(`menu:${name}`);
 }
 
 /** Moves a recording to the system's trash, once the user confirmed it in its row. */
@@ -614,7 +714,7 @@ async function trash(recording) {
         renderRecordings();
     }
     if (app.notice) $('#replay-message').focus();
-    else focusKey(`trash:${name}`);
+    else focusKey(`menu:${name}`);
 }
 
 async function recordingAction(name, action) {
@@ -629,13 +729,16 @@ async function recordingAction(name, action) {
 }
 
 $('#replay-all').addEventListener('change', (event) => {
-    app.selected = new Set(event.target.checked ? app.recordings.map(recording => recording.name) : []);
-    for (const row of $$('.recording')) {
-        const checkbox = $('input[type="checkbox"]', row);
-        checkbox.checked = event.target.checked;
-        row.classList.toggle('selected', event.target.checked);
+    for (const { name } of shownRecordings()) {
+        if (event.target.checked) app.selected.add(name);
+        else app.selected.delete(name);
     }
-    renderReplayBar();
+    renderRecordings();
+});
+
+$('#replay-search').addEventListener('input', (event) => {
+    app.search = event.target.value;
+    renderRecordings();
 });
 
 $('#replay-run').addEventListener('click', async () => {
@@ -658,11 +761,12 @@ $('#replay-run').addEventListener('click', async () => {
 $('#replay-stop').addEventListener('click', stopJob);
 
 async function stopJob() {
+    app.errors.stop = null;
     try {
         await api('POST', '/api/jobs/stop');
     } catch (error) {
-        app.errors.tests = error;
-        renderTests();
+        app.errors.stop = error;
+        renderDock();
     }
 }
 
@@ -672,6 +776,10 @@ function resultText(kind, result) {
     if (!result) return [t('tests.notRun'), ''];
     if (result.stopped) return [t('result.stopped'), ''];
     if (result.error) return [t('result.error'), 'failed'];
+    if (kind === 'install') {
+        if (result.ok) return [t('result.installOk'), 'ok'];
+        return [t('result.installFailed', { names: (result.failed || []).map(id => t(`diag.${id}`)).join(', ') }), 'failed'];
+    }
     if (kind === 'lint') {
         if (result.ok) return [t('result.lintOk'), 'ok'];
         return [result.problems ? t('result.lintFailed', result) : t('result.lintFailedUnknown'), 'failed'];
@@ -684,9 +792,12 @@ function resultText(kind, result) {
     return [result.total ? t('result.testsFailed', result) : t('result.error'), 'failed'];
 }
 
+// A task's place, in Tests or in Bench: data-job names the task, with its .run button and .result.
+const taskRows = () => $$('[data-job]');
+
 function renderTests() {
     const { job, results } = app.state;
-    for (const row of $$('.task')) {
+    for (const row of taskRows()) {
         const kind = row.dataset.job;
         const running = Boolean(job && job.kind === kind);
         row.classList.toggle('running', running);
@@ -705,16 +816,18 @@ function renderTests() {
         result.title = !running && results[kind] ? formatDate(results[kind].finishedAt) : '';
     }
     setMessage($('#tests-message'), app.errors.tests ? errorText(app.errors.tests) : null, 'error');
+    setMessage($('#bench-message'), app.errors.bench ? errorText(app.errors.bench) : null, 'error');
 }
 
 async function startTask(kind, options) {
-    app.errors.tests = null;
+    const where = kind === 'bench' ? 'bench' : 'tests';
+    app.errors[where] = null;
     app.pending.add(kind);
     renderTests();
     try {
         await api('POST', `/api/jobs/${kind}`, options);
     } catch (error) {
-        app.errors.tests = error;
+        app.errors[where] = error;
     } finally {
         app.pending.delete(kind);
         renderTests();
@@ -725,7 +838,7 @@ function benchOptions() {
     return { only: [...app.benchSelected], times: Number($('#bench-times').value) };
 }
 
-for (const row of $$('.task')) {
+for (const row of taskRows()) {
     $('.run', row).addEventListener('click', () => {
         const kind = row.dataset.job;
         if (app.state.job && app.state.job.kind === kind) {
@@ -755,7 +868,7 @@ $('#bench-confirm-yes').addEventListener('click', () => {
 });
 $('#bench-confirm-no').addEventListener('click', () => {
     $('#bench-confirm').hidden = true;
-    $('.task[data-job="bench"] .run').focus();
+    $('[data-job="bench"] .run').focus();
 });
 
 // ---------------------------------------------------------------- bench
@@ -834,6 +947,7 @@ async function runDiagnostics() {
 
 function diagnosticDetail(check) {
     if (check.id === 'ports' && check.status === 'error') return t('diag.portsBusy', { ports: check.detail });
+    if (check.id === 'python' && check.fix && check.fix.download) return t('diag.pythonMissing');
     if (check.id === 'java' && check.status !== 'ok') return t('diag.javaMissing');
     return check.detail;
 }
@@ -852,20 +966,94 @@ function copyButton(text) {
     return button;
 }
 
+/** The header's word on the setup check, which leads to it in Settings. */
+function renderDiagnosticsChip() {
+    const problems = (app.diagnostics || []).filter(check => check.status !== 'ok');
+    let [kind, text] = ['on', t('diag.chipOk')];
+    if (app.diagnosing) [kind, text] = ['busy', t('diag.checking')];
+    else if (app.errors.diagnostics) [kind, text] = ['error', t('diag.title')];
+    else if (problems.length) [kind, text] = [problems.some(check => check.status === 'error') ? 'error' : 'warn', problemsText(problems.length)];
+    const chip = $('#chip-diag');
+    chip.hidden = !app.diagnostics && !app.diagnosing && !app.errors.diagnostics;
+    chip.className = `chip chip-link ${kind}`;
+    $('.chip-text', chip).textContent = text;
+}
+
+/** What the list's buttons depend on besides the checks: the task running and the connection. */
+const diagnosticsKey = () => `${app.state.job ? app.state.job.kind : ''}|${app.connected}`;
+
+// Whether an install may start now. The install buttons say when it can't
+// with aria-disabled rather than disabled, so the one just pressed keeps
+// the keyboard's focus while it reads "Installing…".
+const installAllowed = () => app.connected && !app.state.job && !app.pending.has('install') && !app.diagnosing;
+
+/** Installs, in one task, what checks `ids` found missing (install.js); the setup check runs again when it ends. */
+async function install(ids) {
+    if (!installAllowed()) return;
+    app.errors.install = null;
+    app.pending.add('install');
+    renderDiagnostics();
+    try {
+        await api('POST', '/api/jobs/install', { ids });
+    } catch (error) {
+        app.errors.install = error;
+    }
+    app.pending.delete('install');
+    renderDiagnostics();
+}
+
 function renderDiagnostics() {
-    $('#diag-run').disabled = app.diagnosing || !app.connected;
-    $('#diag-run').textContent = t(app.diagnosing ? 'diag.checking' : 'diag.check');
+    renderDiagnosticsChip();
+    renderNav();
+    app.diagnosticsKey = diagnosticsKey();
+    const { job } = app.state;
+    const installing = job && job.kind === 'install' ? job.names || [] : [];
+    const blocked = installAllowed() ? null : 'true';
+    const missing = (app.diagnostics || []).filter(check => check.fix && check.fix.install && check.status !== 'ok');
     const list = $('#diag-list');
+    const all = $('#diag-install');
+    const before = document.activeElement;
+    const focused = before && list.contains(before) ? before.dataset.key : null;
+    const wasHere = Boolean(before && (list.contains(before) || before === all));
+
+    $('#diag-run').disabled = app.diagnosing || !app.connected || installing.length > 0;
+    $('#diag-run').textContent = t(app.diagnosing ? 'diag.checking' : 'diag.check');
+    all.hidden = missing.length < 2 || Boolean(app.errors.diagnostics);
+    if (blocked) all.setAttribute('aria-disabled', blocked);
+    else all.removeAttribute('aria-disabled');
+    all.textContent = installing.length > 1 ? t('diag.installing') : t('diag.installAll', { count: missing.length });
+    all.onclick = () => install(missing.map(check => check.id));
+    setMessage($('#diag-message'), app.errors.install ? errorText(app.errors.install) : null, 'error');
+
     if (app.errors.diagnostics) {
         list.replaceChildren(el('li', { className: 'message message-error', text: errorText(app.errors.diagnostics) }));
         return;
     }
     list.replaceChildren(...(app.diagnostics || []).map((check) => {
         let fix = null;
-        if (check.fix && check.fix.command) {
+        if (check.fix && check.fix.install) {
             fix = el('div', { className: 'diag-fix' }, [
-                el('span', { text: t('diag.run') }),
+                el('button', {
+                    type: 'button',
+                    className: 'button button-small button-primary',
+                    dataset: { key: `install:${check.id}` },
+                    'aria-disabled': blocked,
+                    text: t(installing.includes(check.id) ? 'diag.installing' : 'diag.install'),
+                    onclick: () => install([check.id]),
+                }),
+                el('span', { text: t('diag.orRun') }),
                 el('div', { className: 'command-line' }, [el('code', { text: check.fix.command }), copyButton(check.fix.command)]),
+            ]);
+        } else if (check.fix && check.fix.download) {
+            fix = el('div', { className: 'diag-fix' }, [
+                el('span', { text: t('diag.systemInstall') }),
+                el('a', {
+                    className: 'button button-small',
+                    href: check.fix.download,
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                    text: t('diag.download', { site: new URL(check.fix.download).host.replace(/^www\./, '') }),
+                }),
             ]);
         } else if (check.fix && check.fix.action === 'copy-commands') {
             fix = el('div', { className: 'diag-fix' }, [el('button', {
@@ -889,6 +1077,10 @@ function renderDiagnostics() {
             fix,
         ]);
     }));
+    if (focused) focusKey(focused);
+    // A button gone (what it installed is there now) leaves the focus on the check's title.
+    const now = document.activeElement;
+    if (wasHere && (!now || now === document.body || !now.isConnected || now.closest('[hidden]'))) $('#diag-title').focus();
 }
 
 $('#diag-run').addEventListener('click', runDiagnostics);
@@ -915,11 +1107,13 @@ function renderOutput() {
     $('#output-empty').hidden = lines.length > 0;
     output.replaceChildren($('#output-empty'), ...lines.map(lineNode));
     output.scrollTop = output.scrollHeight;
+    renderDock();
 }
 
 function addLine(entry) {
     app.logs.push(entry);
     if (app.logs.length > MAX_LINES) app.logs.shift();
+    renderDock();
     if (!shown(entry)) return;
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
     $('#output-empty').hidden = true;
@@ -941,12 +1135,61 @@ $('#output-clear').addEventListener('click', () => {
     renderOutput();
 });
 
+/** How the task that ended last went, in the words of its section, or null before any ended. */
+function lastResult() {
+    const ended = Object.entries(app.state.results).filter(([, result]) => result && result.finishedAt);
+    if (!ended.length) return null;
+    const [kind, result] = ended.reduce((latest, other) => (other[1].finishedAt > latest[1].finishedAt ? other : latest));
+    let text;
+    let className;
+    if (kind !== 'replay') [text, className] = resultText(kind, result);
+    else if (result.stopped) [text, className] = [t('result.stopped'), ''];
+    else if (result.error) [text, className] = [t('result.error'), 'failed'];
+    else [text, className] = [t('replay.result', result), result.ok ? 'ok' : 'failed'];
+    return [t('output.finished', { task: t(`job.${kind}`), result: text }), className];
+}
+
+/**
+ * The output's bar, under every section: the task running, with a button to
+ * stop it, or else how the last one went. It opens by itself when a task
+ * starts.
+ */
+function renderDock() {
+    const { job } = app.state;
+    const stop = $('#dock-stop');
+    stop.hidden = !job;
+    stop.disabled = Boolean(job && job.stopping);
+    stop.textContent = t(job && job.stopping ? 'tests.stopping' : 'tests.stop');
+
+    let [text, kind] = [t('output.empty'), ''];
+    if (job && app.errors.stop) [text, kind] = [errorText(app.errors.stop), 'failed'];
+    else if (job && job.kind === 'replay') [text, kind] = [replayProgress(job), 'running'];
+    else if (job) [text, kind] = [t(job.stopping ? 'tests.stopping' : 'output.running', { task: t(`job.${job.kind}`) }), 'running'];
+    else if (lastResult()) [text, kind] = lastResult();
+    const status = $('#dock-status');
+    status.textContent = text;
+    status.className = `dock-status ${kind}`;
+}
+
+function openDock(open) {
+    app.dockOpen = open;
+    $('#dock-toggle').setAttribute('aria-expanded', String(open));
+    $('#dock-body').hidden = !open;
+    if (open) output.scrollTop = output.scrollHeight;
+}
+
+$('#dock-toggle').addEventListener('click', () => openDock(!app.dockOpen));
+$('#dock-stop').addEventListener('click', stopJob);
+
 // --------------------------------------------------------------- events
 
 function renderState() {
     renderHeader();
+    renderNav();
+    renderDock();
     renderRecord();
     renderTests();
+    if (diagnosticsKey() !== app.diagnosticsKey) renderDiagnostics();
     const { job } = app.state;
     const key = `${job && job.kind === 'replay' ? job.current : ''}|${app.connected}`;
     if (key !== app.replayKey) renderRecordings();
@@ -973,8 +1216,11 @@ function connect() {
     events.addEventListener('state', (event) => {
         const before = app.state.job;
         app.state = JSON.parse(event.data);
+        if (!app.state.job) app.errors.stop = null;
+        else if (!before) openDock(true);
         renderState();
         if (before && !app.state.job && before.kind === 'bench') loadBench();
+        if (before && !app.state.job && before.kind === 'install') runDiagnostics();
     });
     events.addEventListener('backlog', (event) => {
         app.logs = JSON.parse(event.data);
@@ -996,6 +1242,7 @@ function translatePage() {
 
 function renderAll() {
     translatePage();
+    showView();
     renderRecent();
     renderEnvironment();
     renderBench();

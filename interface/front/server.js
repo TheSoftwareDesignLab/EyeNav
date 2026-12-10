@@ -326,6 +326,10 @@ async function main() {
     // One Ctrl+C arrives twice (the terminal signals the group, and npm run
     // passes it on): the first stops everything in order, and only one
     // pressed again a moment later stops without waiting.
+    // A closed terminal takes the panel's output with it: what is still
+    // written there fails (EPIPE), and that must not cut the orderly stop
+    // short, as it saves a session still recording.
+    for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
     let stoppingSince = null;
     const stop = () => {
         if (stoppingSince !== null) {

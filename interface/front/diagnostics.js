@@ -1,15 +1,16 @@
 /**
  * Whether everything the control panel runs is installed, as the README's
- * installation steps leave it, and the command that fixes each thing that
- * isn't. Copying commands.json into the extension is the one fix the panel
- * makes itself.
+ * installation steps leave it, and how to fix each thing that isn't: what
+ * goes inside the project the panel installs itself (install.js) and also
+ * gives as a command; Node, Python 3.10 and Java go on the system, with
+ * their own installers, so for those it says where to download them.
  */
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
+const { SYSTEM_DOWNLOADS, installCommand, systemPython } = require('./install');
 
-const WINDOWS = process.platform === 'win32';
 // The backend's own imports, besides the standard library.
 const BACKEND_MODULES = ['flask', 'flask_cors', 'gevent', 'geventwebsocket', 'vosk', 'sounddevice', 'pyautogui', 'pyperclip', 'tobii_research'];
 
@@ -33,35 +34,33 @@ function portInUse(port) {
     });
 }
 
-const pip = (requirements) => (WINDOWS
-    ? `cd backend; venv\\Scripts\\pip install -r ${requirements}`
-    : `cd backend && venv/bin/pip install -r ${requirements}`);
+/** A fix the panel makes with its install task, given also as the command a person would type. */
+const install = id => ({ command: installCommand(id), install: true });
 
 /**
  * @param {ReturnType<typeof import('./project').projectPaths>} paths
  * @param {{backendAnswering: boolean}} context
- * @returns {Promise<Array<{id: string, status: 'ok'|'warn'|'error', detail: string, fix?: {command?: string, action?: string}}>>}
+ * @returns {Promise<Array<{id: string, status: 'ok'|'warn'|'error', detail: string, fix?: {command?: string, install?: boolean, download?: string, action?: string}}>>}
  */
 async function diagnose(paths, { backendAnswering }) {
     const checks = [];
     const add = (id, status, detail, fix) => checks.push({ id, status, detail, ...(fix ? { fix } : {}) });
 
     const nodeMajor = Number(process.versions.node.split('.')[0]);
-    add('node', nodeMajor >= 22 ? 'ok' : 'error', `Node ${process.versions.node}`);
+    add('node', nodeMajor >= 22 ? 'ok' : 'error', `Node ${process.versions.node}`, nodeMajor >= 22 ? null : { download: SYSTEM_DOWNLOADS.node });
 
     if (!fs.existsSync(paths.python)) {
-        add('python', 'error', path.relative(paths.repo, paths.python), {
-            command: WINDOWS
-                ? 'cd backend; py -3.10 -m venv venv; venv\\Scripts\\pip install -r requirements.txt'
-                : 'cd backend && python3.10 -m venv venv && venv/bin/pip install -r requirements.txt',
-        });
+        // The backend's environment is made with the system's Python 3.10.
+        const system = systemPython();
+        const found = /^Python 3\.10\./.test((await run(system.command, [...system.args, '--version'])).out);
+        add('python', 'error', found ? path.relative(paths.repo, paths.python) : '', found ? install('python') : { download: SYSTEM_DOWNLOADS.python });
     } else {
         const version = await run(paths.python, ['--version']);
         add('python', /^Python 3\.10\./.test(version.out) ? 'ok' : 'warn', version.out || 'Python');
         const modules = await run(paths.python, ['-c', `import ${BACKEND_MODULES.join(', ')}`], { cwd: paths.backend });
-        add('backend-packages', modules.ok ? 'ok' : 'error', modules.ok ? BACKEND_MODULES.join(', ') : modules.out.split('\n').pop(), modules.ok ? null : { command: pip('requirements.txt') });
+        add('backend-packages', modules.ok ? 'ok' : 'error', modules.ok ? BACKEND_MODULES.join(', ') : modules.out.split('\n').pop(), modules.ok ? null : install('backend-packages'));
         const ruff = await run(paths.python, ['-m', 'ruff', '--version']);
-        add('ruff', ruff.ok ? 'ok' : 'warn', ruff.ok ? ruff.out : 'ruff', ruff.ok ? null : { command: pip('requirements-dev.txt') });
+        add('ruff', ruff.ok ? 'ok' : 'warn', ruff.ok ? ruff.out : 'ruff', ruff.ok ? null : install('ruff'));
     }
 
     try {
@@ -69,21 +68,21 @@ async function diagnose(paths, { backendAnswering }) {
         const executable = require(path.join(paths.repo, 'environment', 'launch')).chromiumExecutablePath();
         add('chromium', 'ok', executable);
     } catch {
-        add('chromium', 'error', 'environment/node_modules', { command: 'cd environment && npm install' });
+        add('chromium', 'error', 'environment/node_modules', install('chromium'));
     }
 
     const kraken = path.join(paths.repo, 'testing', 'node_modules', 'kraken-node', 'package.json');
-    add('kraken', fs.existsSync(kraken) ? 'ok' : 'error', fs.existsSync(kraken) ? `kraken-node ${JSON.parse(fs.readFileSync(kraken, 'utf8')).version}` : 'testing/node_modules', fs.existsSync(kraken) ? null : { command: 'cd testing && npm install' });
+    add('kraken', fs.existsSync(kraken) ? 'ok' : 'error', fs.existsSync(kraken) ? `kraken-node ${JSON.parse(fs.readFileSync(kraken, 'utf8')).version}` : 'testing/node_modules', fs.existsSync(kraken) ? null : install('kraken'));
 
     // On macOS, the java command a system without Java has opens a dialog
     // offering to install it; java_home answers quietly whether there is one.
     const hasJava = process.platform !== 'darwin' || (await run('/usr/libexec/java_home')).ok;
     const java = hasJava ? await run('java', ['-version']) : { ok: false, out: '' };
     const javaVersion = /version "([^"]+)"/.exec(java.out);
-    add('java', java.ok && javaVersion ? 'ok' : 'warn', javaVersion ? `Java ${javaVersion[1]}` : 'java');
+    add('java', java.ok && javaVersion ? 'ok' : 'warn', javaVersion ? `Java ${javaVersion[1]}` : 'java', javaVersion ? null : { download: SYSTEM_DOWNLOADS.java });
 
     const eslint = fs.existsSync(path.join(paths.repo, 'node_modules', 'eslint', 'package.json'));
-    add('eslint', eslint ? 'ok' : 'warn', eslint ? 'node_modules/eslint' : 'node_modules', eslint ? null : { command: 'npm install' });
+    add('eslint', eslint ? 'ok' : 'warn', eslint ? 'node_modules/eslint' : 'node_modules', eslint ? null : install('eslint'));
 
     const commands = path.join(paths.repo, 'commands.json');
     const copy = path.join(paths.repo, 'extension', 'commands.json');

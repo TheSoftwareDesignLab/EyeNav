@@ -17,7 +17,9 @@ const {
     projectPaths, normalizeTargetUrl, recordingFile, listRecordings, readReplayRuns, saveRecording, trashRecording, moveToTrash,
     reportFile, writeEnvironment, readEnvironment,
 } = require(path.join(front, 'project'));
-const { defineJob, summarizeUnittest, summarizeNodeTests, summarizeLint, summarizeReplay } = require(path.join(front, 'jobs'));
+const { defineJob, summarizeUnittest, summarizeNodeTests, summarizeLint, summarizeReplay, summarizeInstall } = require(path.join(front, 'jobs'));
+const { INSTALLS, installSteps, installCommand, npmCommand } = require(path.join(front, 'install'));
+const { diagnose } = require(path.join(front, 'diagnostics'));
 const { createFrontServer, isAllowedRequest } = require(path.join(front, 'server'));
 const { Supervisor, stopTree, listeningPid } = require(path.join(front, 'supervisor'));
 
@@ -244,6 +246,8 @@ test('settings record.js would refuse are not written', () => {
 
     for (const config of [
         { ...valid, window: { width: 0, height: 800 } },
+        { ...valid, window: { width: 5, height: 800 } },
+        { ...valid, window: { width: 1280, height: 9000 } },
         { ...valid, window: { width: 12.5, height: 800 } },
         { ...valid, locale: 'not a tag!' },
         { ...valid, timezone: 'Mars/Olympus' },
@@ -253,6 +257,16 @@ test('settings record.js would refuse are not written', () => {
         assert.throws(() => writeEnvironment(paths, config), { code: 'environment-invalid' }, JSON.stringify(config));
     }
     assert.equal(fs.readFileSync(paths.environmentConfig, 'utf8'), before);
+});
+
+test('the settings form offers the window sizes record.js accepts', () => {
+    const { WINDOW_LIMITS } = require(path.join(front, '..', '..', 'environment', 'launch'));
+    const page = fs.readFileSync(path.join(front, 'public', 'index.html'), 'utf8');
+    for (const side of ['width', 'height']) {
+        const input = new RegExp(`name="${side}" type="number" min="(\\d+)" max="(\\d+)"`).exec(page);
+        assert.ok(input, side);
+        assert.deepEqual(input.slice(1).map(Number), WINDOW_LIMITS[side], side);
+    }
 });
 
 // ------------------------------------------------------------------ jobs
@@ -272,6 +286,10 @@ test('what unittest, node --test, the linters and npm run replay print is read i
     assert.deepEqual(summarizeReplay(several, [1], 2), { ok: false, recordings: 2, reproduced: 1 });
     assert.deepEqual(summarizeReplay('Replaying a.feature\nRun 1: passed 3/3 steps\n', [0], 1), { ok: true, recordings: 1, reproduced: 1 });
     assert.deepEqual(summarizeReplay('Replaying a.feature\nRun 1: failed at step 2 of 3: y\n', [1], 1), { ok: false, recordings: 1, reproduced: 0 });
+
+    const steps = [{ for: 'python' }, { for: 'python' }, { for: 'kraken' }, { for: 'eslint' }];
+    assert.deepEqual(summarizeInstall(steps, [0, 0, 0, 0]), { ok: true, failed: [] });
+    assert.deepEqual(summarizeInstall(steps, [0, 1, 0, -1]), { ok: false, failed: ['python', 'eslint'] });
 });
 
 test('a task runs the command the README gives for it', () => {
@@ -294,6 +312,57 @@ test('a task runs the command the README gives for it', () => {
     assert.deepEqual(defineJob('bench', { only: ['menu', 'form'] }, paths, benchNames).steps[0].args.slice(1), ['--times', '1', '--only', 'menu,form']);
 });
 
+test('what the setup check found missing is installed as the README installs it, the backend environment first', () => {
+    const paths = temporaryPaths();
+    const job = defineJob('install', { ids: ['eslint', 'kraken', 'python'] }, paths);
+    assert.deepEqual(job.names, ['eslint', 'kraken', 'python']);
+    assert.deepEqual(job.steps.map(step => [step.for, step.args.slice(-3), step.cwd]), [
+        ['python', ['-m', 'venv', 'venv'], paths.backend],
+        ['python', ['off', '-r', 'requirements.txt'], paths.backend],
+        ['kraken', job.steps[2].args.slice(-3), path.join(paths.repo, 'testing')],
+        ['eslint', job.steps[3].args.slice(-3), paths.repo],
+    ]);
+    assert.equal(job.steps[1].command, paths.python);
+    for (const step of job.steps.slice(2)) assert.deepEqual([step.args.at(-1), step.label], ['install', 'npm install']);
+    assert.deepEqual(installSteps(['ruff'], paths).map(step => step.args), [['-m', 'pip', 'install', '--progress-bar', 'off', '-r', 'requirements-dev.txt']]);
+    assert.equal(installSteps(['chromium'], paths)[0].cwd, path.join(paths.repo, 'environment'));
+
+    // The backend's environment is made with the system's Python 3.10: the py launcher on Windows.
+    assert.deepEqual(installSteps(['python'], paths, 'win32')[0], { command: 'py', args: ['-3.10', '-m', 'venv', 'venv'], cwd: paths.backend, for: 'python' });
+    assert.deepEqual(installSteps(['python'], paths, 'darwin')[0], { command: 'python3.10', args: ['-m', 'venv', 'venv'], cwd: paths.backend, for: 'python' });
+    assert.match(installCommand('python', 'win32'), /^cd backend; py -3\.10 -m venv venv; venv\\Scripts\\pip install -r requirements\.txt$/);
+    assert.match(installCommand('python', 'darwin'), /^cd backend && python3\.10 -m venv venv && venv\/bin\/pip install -r requirements\.txt$/);
+    assert.equal(installCommand('kraken', 'win32'), 'cd testing && npm install');
+});
+
+test('npm is run by Node through npm own script, as npm.cmd needs a shell on Windows', () => {
+    const dir = temporaryDir();
+    const node = path.join(dir, 'nodejs', 'node.exe');
+    const script = path.join(dir, 'nodejs', 'node_modules', 'npm', 'bin', 'npm-cli.js');   // Where Windows' installer puts it.
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, '');
+    assert.deepEqual(npmCommand({}, node), { command: node, args: [script] });
+
+    const started = path.join(dir, 'npm-cli.js');   // Where npm run front says it is.
+    fs.writeFileSync(started, '');
+    assert.deepEqual(npmCommand({ npm_execpath: started }, node), { command: node, args: [started] });
+    assert.deepEqual(npmCommand({ npm_execpath: path.join(dir, 'pnpm.cjs') }, node), { command: node, args: [script] });
+    assert.deepEqual(npmCommand({}, path.join(dir, 'elsewhere', 'node')), { command: 'npm', args: [] });
+});
+
+test('the setup check offers to install only what the panel knows how to install, and where to download the rest', async () => {
+    const paths = { ...temporaryPaths(), python: path.join(temporaryDir(), 'venv', 'bin', 'python3') };
+    const checks = await diagnose(paths, { backendAnswering: true });
+    const python = checks.find(check => check.id === 'python');
+    assert.equal(python.status, 'error');
+    assert.ok(python.fix.install || python.fix.download === 'https://www.python.org/downloads/release/python-31011/', JSON.stringify(python.fix));
+    for (const check of checks.filter(c => c.fix && c.fix.install)) {
+        assert.ok(Object.hasOwn(INSTALLS, check.id), check.id);
+        assert.equal(check.fix.command, installCommand(check.id));
+    }
+    for (const check of checks.filter(c => c.fix && c.fix.download)) assert.match(check.fix.download, /^https:\/\//);
+});
+
 test('a task asked for with something wrong in it is refused before anything runs', () => {
     const paths = temporaryPaths();
     writeRecording(paths, 'test_session_a.feature');
@@ -307,6 +376,8 @@ test('a task asked for with something wrong in it is refused before anything run
     assert.throws(() => defineJob('bench', { only: ['form', 'nope'] }, paths, ['form']), { code: 'unknown-scenario' });
     assert.throws(() => defineJob('bench', { only: [] }, paths, ['form']), { code: 'nothing-selected' });
     assert.throws(() => defineJob('shell', {}, paths), { code: 'unknown-job' });
+    assert.throws(() => defineJob('install', { ids: [] }, paths), { code: 'nothing-selected' });
+    for (const id of ['java', 'node', 'toString', '__proto__']) assert.throws(() => defineJob('install', { ids: ['eslint', id] }, paths), { code: 'unknown-install' });
 });
 
 // -------------------------------------------------------------- requests
@@ -443,7 +514,7 @@ test('the environment settings can be changed through the panel, and bad ones ar
     const refused = await post('/api/environment', { window: { width: -1, height: 768 }, locale: 'es-CO', timezone: 'UTC' });
     assert.equal(refused.status, 400);
     assert.equal(refused.json.error, 'environment-invalid');
-    assert.match(refused.json.detail, /"window" needs a positive integer/);
+    assert.match(refused.json.detail, /"window" needs a whole "width" from 200/);
     assert.equal(readEnvironment(paths).window.width, 1024);
 });
 

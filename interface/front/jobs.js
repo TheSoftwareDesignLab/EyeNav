@@ -1,10 +1,12 @@
 /**
  * The tasks the control panel runs one at a time - replaying recordings, the
- * tests, the linters, the bench - as the commands the README gives for each,
- * and what their output says when they end.
+ * tests, the linters, the bench, installing what the setup check found
+ * missing - as the commands the README gives for each, and what their output
+ * says when they end.
  */
 const path = require('node:path');
 const { FrontError, recordingFile, latestBench } = require('./project');
+const { INSTALLS, installSteps } = require('./install');
 
 const MAX_TIMES = 20;
 
@@ -57,10 +59,17 @@ function summarizeBench(paths, codes) {
     };
 }
 
+/** Which of the things being installed had a step that failed. */
+function summarizeInstall(steps, codes) {
+    const failed = [...new Set(steps.filter((step, i) => codes[i] !== 0).map(step => step.for))];
+    return { ok: failed.length === 0, failed };
+}
+
 /**
- * What a task runs: its steps (command, arguments, folder), run in order
+ * What a task runs: its steps (command, arguments, folder, and how the
+ * output names it when that isn't the command itself), run in order
  * whatever the previous one's result, and how to read what they printed.
- * @param {string} kind - replay, backend-tests, node-tests, lint, bench
+ * @param {string} kind - replay, backend-tests, node-tests, lint, bench, install
  * @param {Object} options - from the page
  * @param {ReturnType<typeof import('./project').projectPaths>} paths
  * @param {string[]} [benchNames] - the bench's scenario names, to check `only` against
@@ -111,9 +120,21 @@ function defineJob(kind, options, paths, benchNames = []) {
                 summarize: (output, codes) => summarizeBench(paths, codes),
             };
         }
+        case 'install': {
+            // Ids of the setup check's checks (diagnostics.js), as install.js names them.
+            const ids = Array.isArray(options.ids) ? options.ids : [];
+            if (!ids.length) throw new FrontError('nothing-selected');
+            if (ids.some(id => !Object.hasOwn(INSTALLS, id))) throw new FrontError('unknown-install');
+            const steps = installSteps(ids, paths);
+            return {
+                steps,
+                summarize: (output, codes) => summarizeInstall(steps, codes),
+                names: ids,
+            };
+        }
         default:
             throw new FrontError('unknown-job', { status: 404 });
     }
 }
 
-module.exports = { defineJob, summarizeUnittest, summarizeNodeTests, summarizeLint, summarizeReplay };
+module.exports = { defineJob, summarizeUnittest, summarizeNodeTests, summarizeLint, summarizeReplay, summarizeInstall };

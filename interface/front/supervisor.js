@@ -421,7 +421,7 @@ class Supervisor extends EventEmitter {
         };
         for (const step of job.steps) {
             if (this.job.stopping) break;
-            this.log('job', `> ${path.basename(step.command)} ${step.args.map(arg => this.shortPath(arg)).join(' ')}`);
+            this.log('job', `> ${step.label || `${path.basename(step.command)} ${step.args.map(arg => this.shortPath(arg)).join(' ')}`}`);
             const child = this.spawnLogged('job', step.command, step.args, { cwd: step.cwd, onLine });
             this.jobChild = child;
             const code = await new Promise((resolve) => {
