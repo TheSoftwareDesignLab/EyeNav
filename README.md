@@ -280,6 +280,16 @@ npm run bench -- --times 5 --only form,search
 
 It needs `npm install` in `environment/` and `testing/`, and the backend's venv. It starts its own backend, which records into a temporary folder that is deleted at the end, never into `backend/test_sessions/`, so stop yours first; Ctrl+C stops the bench, its backend and browser, and deletes that folder. It prints a table per scenario, and keeps everything (each recording, the requests, each replay's verdict) in `testing/reports/bench-<date>.json`.
 
+## Working on EyeNav with an AI agent
+
+[AGENTS.md](AGENTS.md) explains the project to an AI agent working in this repository, and to any new contributor:
+
+- where everything is;
+- how a recording travels through the code;
+- the rules that hold everywhere.
+
+[docs/agents/](docs/agents/) goes deep on each part, including the recorded tests and the Playwright code. [.claude/skills/](.claude/skills/) has step-by-step procedures for the usual tasks: adding a recorded action, adding a bench scenario, and checking a change before handing it over. `npm test` checks that these guides still describe the code.
+
 ## Platform notes
 
 - Recordings hold what the user typed and dictated. On macOS the backend makes `test_sessions/`, `transcriptions/` and `events/` owner-only (`0700`/`0600`). Windows ignores these POSIX modes, so the files get the default permissions of your user profile folder.
