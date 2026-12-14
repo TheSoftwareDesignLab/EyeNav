@@ -99,7 +99,7 @@ async function diagnose(paths, { backendAnswering }) {
     return checks;
 }
 
-/** The fix the panel makes itself: the extension reads the voice commands from its own copy (README, Voice commands). */
+/** The fix the panel makes itself: the extension reads the voice commands from its own copy (README, installation step 3). */
 function copyCommands(paths) {
     fs.copyFileSync(path.join(paths.repo, 'commands.json'), path.join(paths.repo, 'extension', 'commands.json'));
 }
